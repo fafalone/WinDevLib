@@ -12,6 +12,9 @@
 'Note: I've tried to implement the unusual alias struct in the header files as faithfully
 '      as possible, and a great many of these APIs do have aliases, so always consult the
 '      SDK source and this file in addition to MSDN-- MSDN covers only actual entry points.
+'      The 32-bit names on x64 (_IMAGEHLP64) and the neutral names that DBGHELP_TRANSLATE_TCHAR
+'      maps to W are file-level aliases at the end of this file, so, as in C, they are the same
+'      types as their targets.
 
 #If WINDEVLIB_LITE = 0 Then
 #If WDL_QUALIFY Then
@@ -34,15 +37,15 @@ Public Type LOADED_IMAGE
     NumberOfSections As Long
     Sections As LongPtr 'PIMAGE_SECTION_HEADER
     Characteristics As ImageFileCharacteristics
-    fSystemImage As Byte
-    fDOSImage As Byte
-    fReadOnly As Byte
+    fSystemImage As CBoolean
+    fDOSImage As CBoolean
+    fReadOnly As CBoolean
     Version As Byte
     Links As LIST_ENTRY
     SizeOfImage As Long
 End Type
 
-Public Const MAX_SYM_NAME = 200
+Public Const MAX_SYM_NAME = 2000
 
 Public Declare PtrSafe Function BindImage Lib "imagehlp" (ByVal ImageName As LongPtr, ByVal DllPath As LongPtr, ByVal SymbolPath As LongPtr) As BOOL
 
@@ -69,35 +72,9 @@ Public Enum IMAGEHLP_STATUS_REASON
     BindForwarderNOT64
 End Enum
 
-' typedef
-' BOOL
-' (__stdcall *PIMAGEHLP_STATUS_ROUTINE)(
-    ' _In_ IMAGEHLP_STATUS_REASON Reason,
-    ' _In_ PCSTR ImageName,
-    ' _In_ PCSTR DllName,
-    ' _In_ ULONG_PTR Va,
-    ' _In_ ULONG_PTR Parameter
-    ' );
-
-' typedef
-' BOOL
-' (__stdcall *PIMAGEHLP_STATUS_ROUTINE32)(
-    ' _In_ IMAGEHLP_STATUS_REASON Reason,
-    ' _In_ PCSTR ImageName,
-    ' _In_ PCSTR DllName,
-    ' _In_ ULONG Va,
-    ' _In_ ULONG_PTR Parameter
-    ' );
-
-' typedef
-' BOOL
-' (__stdcall *PIMAGEHLP_STATUS_ROUTINE64)(
-    ' _In_ IMAGEHLP_STATUS_REASON Reason,
-    ' _In_ PCSTR ImageName,
-    ' _In_ PCSTR DllName,
-    ' _In_ ULONG64 Va,
-    ' _In_ ULONG_PTR Parameter
-    ' );
+    Public Delegate Function PIMAGEHLP_STATUS_ROUTINE (ByVal Reason As IMAGEHLP_STATUS_REASON, ByVal ImageName As LongPtr, ByVal DllName As LongPtr, ByVal Va As LongPtr, ByVal Parameter As LongPtr) As BOOL
+    Public Delegate Function PIMAGEHLP_STATUS_ROUTINE32 (ByVal Reason As IMAGEHLP_STATUS_REASON, ByVal ImageName As LongPtr, ByVal DllName As LongPtr, ByVal Va As Long, ByVal Parameter As LongPtr) As BOOL
+    Public Delegate Function PIMAGEHLP_STATUS_ROUTINE64 (ByVal Reason As IMAGEHLP_STATUS_REASON, ByVal ImageName As LongPtr, ByVal DllName As LongPtr, ByVal Va As LongLong, ByVal Parameter As LongPtr) As BOOL
     
     Public Declare PtrSafe Function BindImageEx Lib "imagehlp" (ByVal dwFlags As BindImageExFlags, ByVal ImageName As String, ByVal DllPath As String, ByVal SymbolPath As String, Optional ByVal StatusRoutine As LongPtr) As BOOL
        
@@ -147,12 +124,12 @@ End Enum
     
     ' typedef PVOID DIGEST_HANDLE;
 
-    ' typedef BOOL (WINAPI *DIGEST_FUNCTION) (DIGEST_HANDLE refdata, PBYTE pData, DWORD dwLength);Certificate As WIN_CERTIFICATE, Index As 
+    Public Delegate Function DIGEST_FUNCTION (ByVal refdata As LongPtr, ByVal pData As LongPtr, ByVal dwLength As Long) As BOOL
     
     Public Declare PtrSafe Function ImageGetDigestStream Lib "imagehlp" (ByVal FileHandle As LongPtr, ByVal DigestLevel As Long, ByVal DigestFunction As LongPtr, ByVal DigestHandle As LongPtr) As BOOL
     Public Declare PtrSafe Function ImageAddCertificate Lib "imagehlp" (ByVal FileHandle As LongPtr, Certificate As Any /*WIN_CERTIFICATE*/, Index As Long) As BOOL
     Public Declare PtrSafe Function ImageRemoveCertificate Lib "imagehlp" (ByVal FileHandle As LongPtr, ByVal Index As Long) As BOOL
-    Public Declare PtrSafe Function ImageEnumerateCertificates Lib "imagehlp" (ByVal FileHandle As LongPtr, [TypeHint(CERT_SECTION_TYPE)] ByVal TypeFilter As Integer, CertificateCount As Long, Indices As Long, Optional IndexCount As Long) As BOOL
+    Public Declare PtrSafe Function ImageEnumerateCertificates Lib "imagehlp" (ByVal FileHandle As LongPtr, [TypeHint(CERT_SECTION_TYPE)] ByVal TypeFilter As Integer, CertificateCount As Long, Indices As Long, Optional ByVal IndexCount As Long) As BOOL
     Public Declare PtrSafe Function ImageGetCertificateData Lib "imagehlp" (ByVal FileHandle As LongPtr, ByVal CertificateIndex As Long, Certificate As Any, RequiredLength As Long) As BOOL
     Public Declare PtrSafe Function ImageGetCertificateHeader Lib "imagehlp" (ByVal FileHandle As LongPtr, ByVal CertificateIndex As Long, Certificate As WIN_CERTIFICATE) As BOOL
     Public Declare PtrSafe Function ImageLoad Lib "imagehlp" (ByVal DllName As String, Optional ByVal DllPath As LongPtr) As LongPtr
@@ -166,25 +143,15 @@ End Enum
         
     'imagehlp.h and dbghelp.h **are identical beyond this point!!***
     
-    [Description("the image is not stripped.  No dbg file available.")] Public Const ERROR_IMAGE_NOT_STRIPPED  = &H8800
-    [Description("image is stripped but there is no pointer to a dbg file")] Public Const ERROR_NO_DBG_POINTER  = &H8801
-    [Description("image does not point to a pdb file")] Public Const ERROR_NO_PDB_POINTER  = &H8802
+    [Description("the image is not stripped.  No dbg file available.")] Public Const ERROR_IMAGE_NOT_STRIPPED  = &H8800&
+    [Description("image is stripped but there is no pointer to a dbg file")] Public Const ERROR_NO_DBG_POINTER  = &H8801&
+    [Description("image does not point to a pdb file")] Public Const ERROR_NO_PDB_POINTER  = &H8802&
     
-    ' typedef BOOL
-    ' (CALLBACK *PFIND_DEBUG_FILE_CALLBACK)(
-        ' _In_ HANDLE FileHandle,
-        ' _In_ PCSTR FileName,
-        ' _In_ PVOID CallerData
-        ' );
+    Public Delegate Function PFIND_DEBUG_FILE_CALLBACK (ByVal FileHandle As LongPtr, ByVal FileName As LongPtr, ByVal CallerData As LongPtr) As BOOL
     
     Public DeclareWide PtrSafe Function SymFindDebugInfoFile Lib "dbghelp" Alias "SymFindDebugInfoFileW" (ByVal hProcess As LongPtr, ByVal FileName As String, ByVal DebugFilePath As String, Optional ByVal Callback As LongPtr, Optional ByVal CallerData As LongPtr) As LongPtr
     
-    ' typedef BOOL
-    ' (CALLBACK *PFIND_DEBUG_FILE_CALLBACKW)(
-        ' _In_ HANDLE FileHandle,
-        ' _In_ PCWSTR FileName,
-        ' _In_ PVOID  CallerData
-        ' );
+    Public Delegate Function PFIND_DEBUG_FILE_CALLBACKW (ByVal FileHandle As LongPtr, ByVal FileName As LongPtr, ByVal CallerData As LongPtr) As BOOL
         
     Public Declare PtrSafe Function SymFindDebugInfoFileW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal FileName As LongPtr, ByVal DebugFilePath As LongPtr, Optional ByVal Callback As LongPtr, Optional ByVal CallerData As LongPtr) As LongPtr
     [Description("IMPORTANT: This API has no Unicode version, so this call is ANSI.")]
@@ -192,30 +159,17 @@ End Enum
     Public DeclareWide PtrSafe Function FindDebugInfoFileEx Lib "dbghelp" Alias "FindDebugInfoFileExW" (ByVal FileName As String, ByVal SymbolPath As String, ByVal DebugFilePath As String, Optional ByVal Callback As LongPtr, Optional ByVal CallerData As LongPtr) As LongPtr
     Public Declare PtrSafe Function FindDebugInfoFileExW Lib "dbghelp" (ByVal FileName As LongPtr, ByVal SymbolPath As LongPtr, ByVal DebugFilePath As LongPtr, Optional ByVal Callback As LongPtr, Optional ByVal CallerData As LongPtr) As LongPtr
                 
-    ' typedef BOOL
-    ' (CALLBACK *PFINDFILEINPATHCALLBACK)(
-        ' _In_ PCSTR filename,
-        ' _In_ PVOID context
-        ' );
+    Public Delegate Function PFINDFILEINPATHCALLBACK (ByVal filename As LongPtr, ByVal context As LongPtr) As BOOL
+    Public Delegate Function PFINDFILEINPATHCALLBACKW (ByVal filename As LongPtr, ByVal context As LongPtr) As BOOL
     Public DeclareWide PtrSafe Function SymFindFileInPath Lib "dbghelp" Alias "SymFindFileInPathW" (ByVal hProcess As LongPtr, ByVal SearchPath As String, ByVal FileName As String, ByVal id As LongPtr, ByVal two As Long, ByVal three As Long, ByVal flags As DbgSymSrvFlags, ByVal FoundFile As String, Optional ByVal callback As LongPtr, Optional ByVal context As LongPtr) As BOOL
-    Public Declare PtrSafe Function SymFindFileInPathW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal SearchPath As LongPtr, ByVal FileName As LongPtr, ByVal id As LongPtr, ByVal two As Long, ByVal three As Long, ByVal flags As DbgSymSrvFlags, ByVal FoundFile As String, Optional ByVal callback As LongPtr, Optional ByVal context As LongPtr) As BOOL
+    Public DeclareWide PtrSafe Function SymFindFileInPathW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal SearchPath As LongPtr, ByVal FileName As LongPtr, ByVal id As LongPtr, ByVal two As Long, ByVal three As Long, ByVal flags As DbgSymSrvFlags, ByVal FoundFile As String, Optional ByVal callback As LongPtr, Optional ByVal context As LongPtr) As BOOL
     
-    ' typedef BOOL
-    ' (CALLBACK *PFIND_EXE_FILE_CALLBACK)(
-        ' _In_ HANDLE FileHandle,
-        ' _In_ PCSTR FileName,
-        ' _In_opt_ PVOID CallerData
-        ' );
+    Public Delegate Function PFIND_EXE_FILE_CALLBACK (ByVal FileHandle As LongPtr, ByVal FileName As LongPtr, ByVal CallerData As LongPtr) As BOOL
         
         
     Public DeclareWide PtrSafe Function SymFindExecutableImage Lib "dbghelp" Alias "SymFindExecutableImageW" (ByVal hProcess As LongPtr, ByVal FileName As String, ByVal ImageFilePath As String, Optional ByVal Callback As LongPtr, Optional ByVal CallerData As LongPtr) As LongPtr
 
-    ' typedef BOOL
-    ' (CALLBACK *PFIND_EXE_FILE_CALLBACKW)(
-        ' _In_ HANDLE FileHandle,
-        ' _In_ PCWSTR FileName,
-        ' _In_opt_ PVOID CallerData
-        ' );
+    Public Delegate Function PFIND_EXE_FILE_CALLBACKW (ByVal FileHandle As LongPtr, ByVal FileName As LongPtr, ByVal CallerData As LongPtr) As BOOL
         
     Public Declare PtrSafe Function SymFindExecutableImageW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal FileName As LongPtr, ByVal ImageFilePath As LongPtr, Optional ByVal Callback As LongPtr, Optional ByVal CallerData As LongPtr) As LongPtr
     
@@ -224,10 +178,10 @@ End Enum
     Public DeclareWide PtrSafe Function FindExecutableImageEx Lib "dbghelp" Alias "FindExecutableImageExW" (ByVal FileName As String, ByVal SymbolPath As String, ByVal ImageFilePath As String, Optional ByVal Callback As LongPtr, Optional ByVal CallerData As LongPtr) As LongPtr
     Public Declare PtrSafe Function FindExecutableImageExW Lib "dbghelp" (ByVal FileName As LongPtr, ByVal SymbolPath As LongPtr, ByVal ImageFilePath As LongPtr, Optional ByVal Callback As LongPtr, Optional ByVal CallerData As LongPtr) As LongPtr
     Public Declare PtrSafe Function ImageNtHeader Lib "dbghelp" (ByVal Base As LongPtr) As LongPtr
-    Public Declare PtrSafe Function ImageDirectoryEntryToDataEx Lib "dbghelp" (ByVal Base As LongPtr, ByVal MappedAsImage As Byte, [TypeHint(ImageDirectories)] ByVal DirectoryEntry As Integer, Size As Long, FoundHeader As LongPtr) As LongPtr
-    Public Declare PtrSafe Function ImageDirectoryEntryToData Lib "dbghelp" (ByVal Base As LongPtr, ByVal MappedAsImage As Byte, ByVal DirectoryEntry As Integer, Size As Long) As LongPtr
+    Public Declare PtrSafe Function ImageDirectoryEntryToDataEx Lib "dbghelp" (ByVal Base As LongPtr, ByVal MappedAsImage As CBoolean, [TypeHint(ImageDirectories)] ByVal DirectoryEntry As Integer, Size As Long, FoundHeader As LongPtr) As LongPtr
+    Public Declare PtrSafe Function ImageDirectoryEntryToData Lib "dbghelp" (ByVal Base As LongPtr, ByVal MappedAsImage As CBoolean, ByVal DirectoryEntry As Integer, Size As Long) As LongPtr
     Public Declare PtrSafe Function ImageRvaToSection Lib "dbghelp" (NtHeaders As IMAGE_NT_HEADERS, ByVal Base As LongPtr, ByVal Rva As Long) As LongPtr
-    Public Declare PtrSafe Function ImageRvaToVa Lib "dbghelp" (NtHeaders As IMAGE_NT_HEADERS, ByVal Base As LongPtr, ByVal Rva As Long, LastRvaSection As IMAGE_SECTION_HEADER) As LongPtr
+    Public Declare PtrSafe Function ImageRvaToVa Lib "dbghelp" (NtHeaders As IMAGE_NT_HEADERS, ByVal Base As LongPtr, ByVal Rva As Long, Optional LastRvaSection As LongPtr) As LongPtr
         
     #If Win64 = 0 Then
     Public Type IMAGE_DEBUG_INFORMATION
@@ -242,7 +196,7 @@ End Enum
         ReservedNumberOfSections As Long
         ReservedSections As LongPtr 'PIMAGE_SECTION_HEADER
         ReservedExportedNamesSize As Long
-        ReservedExportedNames As String
+        ReservedExportedNames As LongPtr 'PSTR
         ReservedNumberOfFunctionTableEntries As Long
         ReservedFunctionTableEntries As LongPtr 'PIMAGE_FUNCTION_ENTRY
         ReservedLowestFunctionStartingAddress As Long
@@ -253,9 +207,9 @@ End Enum
         CoffSymbols As LongPtr 'PIMAGE_COFF_SYMBOLS_HEADER
         ReservedSizeOfCodeViewSymbols As Long
         ReservedCodeViewSymbols As LongPtr
-        ImageFilePath As String
-        ImageFileName As String
-        ReservedDebugFilePath As String
+        ImageFilePath As LongPtr 'PSTR
+        ImageFileName As LongPtr 'PSTR
+        ReservedDebugFilePath As LongPtr 'PSTR
         ReservedTimeDateStamp As Long
         ReservedRomImage As BOOL
         ReservedDebugDirectory As LongPtr 'PIMAGE_DEBUG_DIRECTORY
@@ -271,18 +225,10 @@ End Enum
     Public Declare PtrSafe Function SearchTreeForFileA Lib "dbghelp" Alias "SearchTreeForFile" (ByVal RootPath As String, ByVal InputPathName As String, ByVal OutputPathBuffer As String) As BOOL
     Public Declare PtrSafe Function SearchTreeForFileW Lib "dbghelp" (ByVal RootPath As LongPtr, ByVal InputPathName As LongPtr, ByVal OutputPathBuffer As LongPtr) As BOOL
     Public DeclareWide PtrSafe Function SearchTreeForFile Lib "dbghelp" Alias "SearchTreeForFileW" (ByVal RootPath As String, ByVal InputPathName As String, ByVal OutputPathBuffer As String) As BOOL
-    ' typedef BOOL
-    ' (CALLBACK *PENUMDIRTREE_CALLBACK)(
-    '     _In_ PCSTR FilePath,
-    '     _In_opt_ PVOID CallerData
-    '     );
+    Public Delegate Function PENUMDIRTREE_CALLBACK (ByVal FilePath As LongPtr, ByVal CallerData As LongPtr) As BOOL
     
     Public Declare PtrSafe Function EnumDirTreeA Lib "dbghelp" Alias "EnumDirTree" (ByVal hProcess As LongPtr, ByVal RootPath As String, ByVal InputPathName As String, ByVal OutputPathBuffer As String, Optional ByVal cb As LongPtr, Optional ByVal data As LongPtr) As BOOL
-    ' typedef BOOL
-    ' (CALLBACK *PENUMDIRTREE_CALLBACKW)(
-    '     _In_ PCWSTR FilePath,
-    '     _In_opt_ PVOID CallerData
-    '     );
+    Public Delegate Function PENUMDIRTREE_CALLBACKW (ByVal FilePath As LongPtr, ByVal CallerData As LongPtr) As BOOL
     Public Declare PtrSafe Function EnumDirTreeW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal RootPath As LongPtr, ByVal InputPathName As LongPtr, ByVal OutputPathBuffer As LongPtr, Optional ByVal cb As LongPtr, Optional ByVal data As LongPtr) As BOOL
     Public DeclareWide PtrSafe Function EnumDirTree Lib "dbghelp" Alias "EnumDirTreeW" (ByVal hProcess As LongPtr, ByVal RootPath As String, ByVal InputPathName As String, ByVal OutputPathBuffer As String, Optional ByVal cb As LongPtr, Optional ByVal data As LongPtr) As BOOL
     Public Declare PtrSafe Function MakeSureDirectoryPathExists Lib "Imagehlp" (ByVal DirPath As String) As BOOL
@@ -351,20 +297,13 @@ End Enum
         Segment As Integer
         Mode As ADDRESS_MODE
     End Type
-    #If Win64 Then
-    'Alias ADDRESS As ADDRESS64
-    Public Type ADDRESS
-        Offset As LongLong
-        Segment As Integer
-        Mode As ADDRESS_MODE
-    End Type
-    #Else
+    'On x64, ADDRESS is an alias of ADDRESS64 (end of this file). The helpers below exist only on x86, as in C.
+    #If Win64 = 0 Then
     Public Type ADDRESS
         Offset As Long
         Segment As Integer
         Mode As ADDRESS_MODE
     End Type
-    #End If
      
     Public Sub Address32To64(a32 As ADDRESS, a64 As ADDRESS64)
         a64.Offset = a32.Offset
@@ -376,6 +315,7 @@ End Enum
         a32.Segment = a64.Segment
         a32.Mode = a64.Mode
     End Sub
+    #End If
     
     Public Type KDHELP64
         ' address of kernel thread object, as provided in the
@@ -413,44 +353,8 @@ End Enum
         Reserved0(0 To 1) As LongLong
     End Type
     
-    #If Win64 Then
-    Public Type KDHELP
-        'Alias KDHELP As KDHELP64
-        ' address of kernel thread object, as provided in the
-        ' WAIT_STATE_CHANGE packet.
-        Thread As LongLong
-        ' offset in thread object to pointer to the current callback frame
-        ' in kernel stack.
-        ThCallbackStack As Long
-        ' offset in thread object to pointer to the current callback backing
-        ' store frame in kernel stack.
-        ThCallbackBStore As Long
-        ' offsets to values in frame:
-        ' address of next callback frame
-        NextCallback As Long
-        ' address of saved frame pointer (if applicable)
-        FramePointer As Long
-        ' Address of the kernel function that calls out to user mode
-        KiCallUserMode As LongLong
-        ' Address of the user mode dispatcher function
-        KeUserCallbackDispatcher As LongLong
-        ' Lowest kernel mode address
-        SystemRangeStart As LongLong
-        ' Address of the user mode exception dispatcher function.
-        ' Added in API version 10.
-        KiUserExceptionDispatcher As LongLong
-        ' Stack bounds, added in API version 11.
-        StackBase As LongLong
-        StackLimit As LongLong
-        ' Target OS build number. Added in API version 12.
-        BuildVersion As Long
-        RetpolineStubFunctionTableSize As Long
-        RetpolineStubFunctionTable As LongLong
-        RetpolineStubOffset As Long
-        RetpolineStubSize As Long
-        Reserved0(0 To 1) As LongLong
-    End Type
-    #Else
+    'On x64, KDHELP is an alias of KDHELP64 (end of this file). KdHelp32To64 exists only on x86, as in C.
+    #If Win64 = 0 Then
     Public Type KDHELP
         ' address of kernel thread object, as provided in the
         ' WAIT_STATE_CHANGE packet.
@@ -480,20 +384,20 @@ End Enum
         StackLimit As Long
         Reserved(0 To 4) As Long
     End Type
-    #End If
     
     Public Sub KdHelp32To64(p32 As KDHELP, p64 As KDHELP64)
-        p64.Thread = p32.Thread
+        p64.Thread = p32.Thread And &HFFFFFFFF^ 'DWORD to DWORD64 zero-extends in C
         p64.ThCallbackStack = p32.ThCallbackStack
         p64.NextCallback = p32.NextCallback
         p64.FramePointer = p32.FramePointer
-        p64.KiCallUserMode = p32.KiCallUserMode
-        p64.KeUserCallbackDispatcher = p32.KeUserCallbackDispatcher
-        p64.SystemRangeStart = p32.SystemRangeStart
-        p64.KiUserExceptionDispatcher = p32.KiUserExceptionDispatcher
-        p64.StackBase = p32.StackBase
-        p64.StackLimit = p32.StackLimit
+        p64.KiCallUserMode = p32.KiCallUserMode And &HFFFFFFFF^ 'DWORD to DWORD64 zero-extends in C
+        p64.KeUserCallbackDispatcher = p32.KeUserCallbackDispatcher And &HFFFFFFFF^ 'DWORD to DWORD64 zero-extends in C
+        p64.SystemRangeStart = p32.SystemRangeStart And &HFFFFFFFF^ 'DWORD to DWORD64 zero-extends in C
+        p64.KiUserExceptionDispatcher = p32.KiUserExceptionDispatcher And &HFFFFFFFF^ 'DWORD to DWORD64 zero-extends in C
+        p64.StackBase = p32.StackBase And &HFFFFFFFF^ 'DWORD to DWORD64 zero-extends in C
+        p64.StackLimit = p32.StackLimit And &HFFFFFFFF^ 'DWORD to DWORD64 zero-extends in C
     End Sub
+    #End If
     
     Public Type STACKFRAME64
         AddrPC As ADDRESS64 ' program counter
@@ -530,22 +434,8 @@ End Enum
         InlineFrameContext As Long
     End Type
     
-    #If Win64 Then
-    'Alias STACKFRAME As STACKFRAME64
-    Public Type STACKFRAME
-        AddrPC As ADDRESS64 ' program counter
-        AddrReturn As ADDRESS64 ' return address
-        AddrFrame As ADDRESS64 ' frame pointer
-        AddrStack As ADDRESS64 ' stack pointer
-        AddrBStore As ADDRESS64 ' backing store pointer
-        FuncTableEntry As LongPtr ' pointer to pdata/fpo or NULL
-        Params(0 To 3) As LongLong ' possible arguments to the function
-        Far As BOOL ' WOW far call
-        Virtual As BOOL ' is this a virtual frame?
-        Reserved(0 To 2) As LongLong
-        KdHelp As KDHELP64
-    End Type
-    #Else
+    'On x64, STACKFRAME is an alias of STACKFRAME64 (end of this file).
+    #If Win64 = 0 Then
     Public Type STACKFRAME
         AddrPC As ADDRESS ' program counter
         AddrReturn As ADDRESS ' return address
@@ -561,50 +451,30 @@ End Enum
     End Type
     #End If
     
-    ' typedef
-    ' BOOL
-    ' (__stdcall *PREAD_PROCESS_MEMORY_ROUTINE64)(
-        ' _In_ HANDLE hProcess,
-        ' _In_ DWORD64 qwBaseAddress,
-        ' _Out_writes_bytes_(nSize) PVOID lpBuffer,
-        ' _In_ DWORD nSize,
-        ' _Out_ LPDWORD lpNumberOfBytesRead
-        ' );
-
-    ' typedef
-    ' PVOID
-    ' (__stdcall *PFUNCTION_TABLE_ACCESS_ROUTINE64)(
-        ' _In_ HANDLE ahProcess,
-        ' _In_ DWORD64 AddrBase
-        ' );
-
-    ' typedef
-    ' DWORD64
-    ' (__stdcall *PGET_MODULE_BASE_ROUTINE64)(
-        ' _In_ HANDLE hProcess,
-        ' _In_ DWORD64 Address
-        ' );
-
-    ' typedef
-    ' DWORD64
-    ' (__stdcall *PTRANSLATE_ADDRESS_ROUTINE64)(
-        ' _In_ HANDLE hProcess,
-        ' _In_ HANDLE hThread,
-        ' _In_ LPADDRESS64 lpaddr
-        ' );
+    Public Delegate Function PREAD_PROCESS_MEMORY_ROUTINE64 (ByVal hProcess As LongPtr, ByVal qwBaseAddress As LongLong, ByVal lpBuffer As LongPtr, ByVal nSize As Long, lpNumberOfBytesRead As Long) As BOOL
+    Public Delegate Function PFUNCTION_TABLE_ACCESS_ROUTINE64 (ByVal ahProcess As LongPtr, ByVal AddrBase As LongLong) As LongPtr
+    Public Delegate Function PGET_MODULE_BASE_ROUTINE64 (ByVal hProcess As LongPtr, ByVal Address As LongLong) As LongLong
+    Public Delegate Function PTRANSLATE_ADDRESS_ROUTINE64 (ByVal hProcess As LongPtr, ByVal hThread As LongPtr, lpaddr As ADDRESS64) As LongLong
+    #If Win64 Then
+    Public Delegate Function PREAD_PROCESS_MEMORY_ROUTINE (ByVal hProcess As LongPtr, ByVal qwBaseAddress As LongLong, ByVal lpBuffer As LongPtr, ByVal nSize As Long, lpNumberOfBytesRead As Long) As BOOL
+    Public Delegate Function PFUNCTION_TABLE_ACCESS_ROUTINE (ByVal ahProcess As LongPtr, ByVal AddrBase As LongLong) As LongPtr
+    Public Delegate Function PGET_MODULE_BASE_ROUTINE (ByVal hProcess As LongPtr, ByVal Address As LongLong) As LongLong
+    Public Delegate Function PTRANSLATE_ADDRESS_ROUTINE (ByVal hProcess As LongPtr, ByVal hThread As LongPtr, lpaddr As ADDRESS64) As LongLong
+    #Else
+    Public Delegate Function PREAD_PROCESS_MEMORY_ROUTINE (ByVal hProcess As LongPtr, ByVal lpBaseAddress As Long, ByVal lpBuffer As LongPtr, ByVal nSize As Long, lpNumberOfBytesRead As Long) As BOOL
+    Public Delegate Function PFUNCTION_TABLE_ACCESS_ROUTINE (ByVal hProcess As LongPtr, ByVal AddrBase As Long) As LongPtr
+    Public Delegate Function PGET_MODULE_BASE_ROUTINE (ByVal hProcess As LongPtr, ByVal Address As Long) As Long
+    Public Delegate Function PTRANSLATE_ADDRESS_ROUTINE (ByVal hProcess As LongPtr, ByVal hThread As LongPtr, lpaddr As ADDRESS) As Long
+    #End If
         
     Public Const TARGET_ATTRIBUTE_PACMASK  = &H00000001
     '  Target Attribute Special Values:
-    Public Const TARGET_ATTRIBUTE_PACMASK_LIVETARGET  = &HFFFFFFFFFFFFFFFF
+    Public Const TARGET_ATTRIBUTE_PACMASK_LIVETARGET  = &HFFFFFFFFFFFFFFFF^
                 
-    ' typedef
-    ' BOOL
-    ' (__stdcall *PGET_TARGET_ATTRIBUTE_VALUE64)(
-        ' _In_ HANDLE hProcess,
-        ' _In_ DWORD Attribute,
-        ' _In_ DWORD64 AttributeData,
-        ' _Out_ DWORD64 *AttributeValue
-        ' );
+    Public Delegate Function PGET_TARGET_ATTRIBUTE_VALUE64 (ByVal hProcess As LongPtr, ByVal Attribute As Long, ByVal AttributeData As LongLong, AttributeValue As LongLong) As BOOL
+    #If Win64 Then
+    Public Delegate Function PGET_TARGET_ATTRIBUTE_VALUE (ByVal hProcess As LongPtr, ByVal Attribute As Long, ByVal AttributeData As LongLong, AttributeValue As LongLong) As BOOL
+    #End If
         
     Public Declare PtrSafe Function StackWalk64 Lib "dbghelp" (ByVal MachineType As ImageMachineType, ByVal hProcess As LongPtr, ByVal hThread As LongPtr, StackFrame As STACKFRAME64, ByVal ContextRecord As LongPtr, Optional ByVal ReadMemoryRoutine As LongPtr, Optional ByVal FunctionTableAccessRoutine As LongPtr, Optional ByVal GetModuleBaseRoutine As LongPtr, Optional ByVal TranslateAddress As LongPtr) As BOOL
     
@@ -623,7 +493,8 @@ End Enum
     Public Declare PtrSafe Function StackWalk Lib "dbghelp" (ByVal MachineType As ImageMachineType, ByVal hProcess As LongPtr, ByVal hThread As LongPtr, StackFrame As Any, ByVal ContextRecord As LongPtr, Optional ByVal ReadMemoryRoutine As LongPtr, Optional ByVal FunctionTableAccessRoutine As LongPtr, Optional ByVal GetModuleBaseRoutine As LongPtr, Optional ByVal TranslateAddress As LongPtr) As BOOL
     #End If
     
-    Public Const API_VERSION_NUMBER_IMAGEHLP = 12
+    Public Const API_VERSION_NUMBER = 12
+    Public Const API_VERSION_NUMBER_IMAGEHLP = API_VERSION_NUMBER 'Previous WinDevLib name, kept for compatibility
     
     Public Type API_VERSION
         MajorVersion As Integer
@@ -636,130 +507,30 @@ End Enum
     Public Declare PtrSafe Function ImagehlpApiVersionEx Lib "dbghelp" (AppVersion As API_VERSION) As LongPtr 'API_VERSION*
     Public Declare PtrSafe Function GetTimestampForLoadedLibrary Lib "dbghelp" (ByVal Module As LongPtr) As Long
     
-    ' //
-    ' // typedefs for function pointers
-    ' //
-    ' typedef BOOL
-    ' (CALLBACK *PSYM_ENUMMODULES_CALLBACK64)(
-        ' _In_ PCSTR ModuleName,
-        ' _In_ DWORD64 BaseOfDll,
-        ' _In_opt_ PVOID UserContext
-        ' );
-
-    ' typedef BOOL
-    ' (CALLBACK *PSYM_ENUMMODULES_CALLBACKW64)(
-        ' _In_ PCWSTR ModuleName,
-        ' _In_ DWORD64 BaseOfDll,
-        ' _In_opt_ PVOID UserContext
-        ' );
-
-    ' typedef BOOL
-    ' (CALLBACK *PENUMLOADED_MODULES_CALLBACK64)(
-        ' _In_ PCSTR ModuleName,
-        ' _In_ DWORD64 ModuleBase,
-        ' _In_ ULONG ModuleSize,
-        ' _In_opt_ PVOID UserContext
-        ' );
-
-    ' typedef BOOL
-    ' (CALLBACK *PENUMLOADED_MODULES_CALLBACKW64)(
-        ' _In_ PCWSTR ModuleName,
-        ' _In_ DWORD64 ModuleBase,
-        ' _In_ ULONG ModuleSize,
-        ' _In_opt_ PVOID UserContext
-        ' );
-
-    ' typedef BOOL
-    ' (CALLBACK *PSYM_ENUMSYMBOLS_CALLBACK64)(
-        ' _In_ PCSTR SymbolName,
-        ' _In_ DWORD64 SymbolAddress,
-        ' _In_ ULONG SymbolSize,
-        ' _In_opt_ PVOID UserContext
-        ' );
-
-    ' typedef BOOL
-    ' (CALLBACK *PSYM_ENUMSYMBOLS_CALLBACK64W)(
-        ' _In_ PCWSTR SymbolName,
-        ' _In_ DWORD64 SymbolAddress,
-        ' _In_ ULONG SymbolSize,
-        ' _In_opt_ PVOID UserContext
-        ' );
-
-    ' typedef BOOL
-    ' (CALLBACK *PSYMBOL_REGISTERED_CALLBACK64)(
-        ' _In_ HANDLE hProcess,
-        ' _In_ ULONG ActionCode,
-        ' _In_opt_ ULONG64 CallbackData,
-        ' _In_opt_ ULONG64 UserContext
-        ' );
-
-    ' typedef
-    ' PVOID
-    ' (CALLBACK *PSYMBOL_FUNCENTRY_CALLBACK)(
-        ' _In_ HANDLE hProcess,
-        ' _In_ DWORD AddrBase,
-        ' _In_opt_ PVOID UserContext
-        ' );
-
-    ' typedef
-    ' PVOID
-    ' (CALLBACK *PSYMBOL_FUNCENTRY_CALLBACK64)(
-        ' _In_ HANDLE hProcess,
-        ' _In_ ULONG64 AddrBase,
-        ' _In_ ULONG64 UserContext
-        ' );
-
-    ' #if !defined(_IMAGEHLP_SOURCE_) && defined(_IMAGEHLP64)
-
-    ' #define PSYM_ENUMMODULES_CALLBACK PSYM_ENUMMODULES_CALLBACK64
-    ' #define PSYM_ENUMSYMBOLS_CALLBACK PSYM_ENUMSYMBOLS_CALLBACK64
-    ' #define PSYM_ENUMSYMBOLS_CALLBACKW PSYM_ENUMSYMBOLS_CALLBACK64W
-    ' #define PENUMLOADED_MODULES_CALLBACK PENUMLOADED_MODULES_CALLBACK64
-    ' #define PSYMBOL_REGISTERED_CALLBACK PSYMBOL_REGISTERED_CALLBACK64
-    ' #define PSYMBOL_FUNCENTRY_CALLBACK PSYMBOL_FUNCENTRY_CALLBACK64
-
-    ' #else
-
-    ' typedef BOOL
-    ' (CALLBACK *PSYM_ENUMMODULES_CALLBACK)(
-        ' _In_ PCSTR ModuleName,
-        ' _In_ ULONG BaseOfDll,
-        ' _In_opt_ PVOID UserContext
-        ' );
-
-    ' typedef BOOL
-    ' (CALLBACK *PSYM_ENUMSYMBOLS_CALLBACK)(
-        ' _In_ PCSTR SymbolName,
-        ' _In_ ULONG SymbolAddress,
-        ' _In_ ULONG SymbolSize,
-        ' _In_opt_ PVOID UserContext
-        ' );
-
-    ' typedef BOOL
-    ' (CALLBACK *PSYM_ENUMSYMBOLS_CALLBACKW)(
-        ' _In_ PCWSTR SymbolName,
-        ' _In_ ULONG SymbolAddress,
-        ' _In_ ULONG SymbolSize,
-        ' _In_opt_ PVOID UserContext
-        ' );
-
-    ' typedef BOOL
-    ' (CALLBACK *PENUMLOADED_MODULES_CALLBACK)(
-        ' _In_ PCSTR ModuleName,
-        ' _In_ ULONG ModuleBase,
-        ' _In_ ULONG ModuleSize,
-        ' _In_opt_ PVOID UserContext
-        ' );
-
-    ' typedef BOOL
-    ' (CALLBACK *PSYMBOL_REGISTERED_CALLBACK)(
-        ' _In_ HANDLE hProcess,
-        ' _In_ ULONG ActionCode,
-        ' _In_opt_ PVOID CallbackData,
-        ' _In_opt_ PVOID UserContext
-        ' );
-
-    ' #endif
+    ' typedefs for function pointers
+    Public Delegate Function PSYM_ENUMMODULES_CALLBACK64 (ByVal ModuleName As LongPtr, ByVal BaseOfDll As LongLong, ByVal UserContext As LongPtr) As BOOL
+    Public Delegate Function PSYM_ENUMMODULES_CALLBACKW64 (ByVal ModuleName As LongPtr, ByVal BaseOfDll As LongLong, ByVal UserContext As LongPtr) As BOOL
+    Public Delegate Function PENUMLOADED_MODULES_CALLBACK64 (ByVal ModuleName As LongPtr, ByVal ModuleBase As LongLong, ByVal ModuleSize As Long, ByVal UserContext As LongPtr) As BOOL
+    Public Delegate Function PENUMLOADED_MODULES_CALLBACKW64 (ByVal ModuleName As LongPtr, ByVal ModuleBase As LongLong, ByVal ModuleSize As Long, ByVal UserContext As LongPtr) As BOOL
+    Public Delegate Function PSYM_ENUMSYMBOLS_CALLBACK64 (ByVal SymbolName As LongPtr, ByVal SymbolAddress As LongLong, ByVal SymbolSize As Long, ByVal UserContext As LongPtr) As BOOL
+    Public Delegate Function PSYM_ENUMSYMBOLS_CALLBACK64W (ByVal SymbolName As LongPtr, ByVal SymbolAddress As LongLong, ByVal SymbolSize As Long, ByVal UserContext As LongPtr) As BOOL
+    Public Delegate Function PSYMBOL_REGISTERED_CALLBACK64 (ByVal hProcess As LongPtr, ByVal ActionCode As Long, ByVal CallbackData As LongLong, ByVal UserContext As LongLong) As BOOL
+    Public Delegate Function PSYMBOL_FUNCENTRY_CALLBACK64 (ByVal hProcess As LongPtr, ByVal AddrBase As LongLong, ByVal UserContext As LongLong) As LongPtr
+    #If Win64 Then
+    Public Delegate Function PSYM_ENUMMODULES_CALLBACK (ByVal ModuleName As LongPtr, ByVal BaseOfDll As LongLong, ByVal UserContext As LongPtr) As BOOL
+    Public Delegate Function PSYM_ENUMSYMBOLS_CALLBACK (ByVal SymbolName As LongPtr, ByVal SymbolAddress As LongLong, ByVal SymbolSize As Long, ByVal UserContext As LongPtr) As BOOL
+    Public Delegate Function PSYM_ENUMSYMBOLS_CALLBACKW (ByVal SymbolName As LongPtr, ByVal SymbolAddress As LongLong, ByVal SymbolSize As Long, ByVal UserContext As LongPtr) As BOOL
+    Public Delegate Function PENUMLOADED_MODULES_CALLBACK (ByVal ModuleName As LongPtr, ByVal ModuleBase As LongLong, ByVal ModuleSize As Long, ByVal UserContext As LongPtr) As BOOL
+    Public Delegate Function PSYMBOL_REGISTERED_CALLBACK (ByVal hProcess As LongPtr, ByVal ActionCode As Long, ByVal CallbackData As LongLong, ByVal UserContext As LongLong) As BOOL
+    Public Delegate Function PSYMBOL_FUNCENTRY_CALLBACK (ByVal hProcess As LongPtr, ByVal AddrBase As LongLong, ByVal UserContext As LongLong) As LongPtr
+    #Else
+    Public Delegate Function PSYM_ENUMMODULES_CALLBACK (ByVal ModuleName As LongPtr, ByVal BaseOfDll As Long, ByVal UserContext As LongPtr) As BOOL
+    Public Delegate Function PSYM_ENUMSYMBOLS_CALLBACK (ByVal SymbolName As LongPtr, ByVal SymbolAddress As Long, ByVal SymbolSize As Long, ByVal UserContext As LongPtr) As BOOL
+    Public Delegate Function PSYM_ENUMSYMBOLS_CALLBACKW (ByVal SymbolName As LongPtr, ByVal SymbolAddress As Long, ByVal SymbolSize As Long, ByVal UserContext As LongPtr) As BOOL
+    Public Delegate Function PENUMLOADED_MODULES_CALLBACK (ByVal ModuleName As LongPtr, ByVal ModuleBase As Long, ByVal ModuleSize As Long, ByVal UserContext As LongPtr) As BOOL
+    Public Delegate Function PSYMBOL_REGISTERED_CALLBACK (ByVal hProcess As LongPtr, ByVal ActionCode As Long, ByVal CallbackData As LongPtr, ByVal UserContext As LongPtr) As BOOL
+    Public Delegate Function PSYMBOL_FUNCENTRY_CALLBACK (ByVal hProcess As LongPtr, ByVal AddrBase As Long, ByVal UserContext As LongPtr) As LongPtr
+    #End If
     
     Public Enum SymTagEnum
         SymTagNull
@@ -832,6 +603,7 @@ End Enum
         SYMFLAG_REGREL_ALIASINDIR = &H00800000
         SYMFLAG_FIXUP_ARM64X = &H01000000
         SYMFLAG_GLOBAL = &H02000000
+        SYMFLAG_COMPLEX = &H04000000
     '  this resets SymNext/Prev to the beginning
     '  of the module passed in the address field
         SYMFLAG_RESET = &H80000000
@@ -850,6 +622,7 @@ End Enum
         NumSymTypes
     End Enum
     
+    [Description("⚠️ **WARNING:** Buffered array substituted for the 1-character SDK Name array. LenB is invalid; set SizeOfStruct to 32, the SDK sizeof(IMAGEHLP_SYMBOL64), and MaxNameLength to MAX_SYM_NAME.")]
     Public Type IMAGEHLP_SYMBOL64
         SizeOfStruct As Long ' set to sizeof(IMAGEHLP_SYMBOL64)
         Address As LongLong ' virtual address including dll base address
@@ -859,11 +632,13 @@ End Enum
         Name(0 To MAX_SYM_NAME) As Byte ' symbol name (null terminated string)
     End Type
     
+    [Description("⚠️ **WARNING:** LenB is invalid, because the Name array in sym is expanded; sym.Name already holds MAX_SYM_NAME + 1 characters.")]
     Public Type IMAGEHLP_SYMBOL64_PACKAGE
         sym As IMAGEHLP_SYMBOL64
         name(0 To (MAX_SYM_NAME)) As Byte
     End Type
     
+    [Description("⚠️ **WARNING:** Buffered array substituted for the 1-character SDK Name array. LenB is invalid; set SizeOfStruct to 32, the SDK sizeof(IMAGEHLP_SYMBOLW64), and MaxNameLength to MAX_SYM_NAME.")]
     Public Type IMAGEHLP_SYMBOLW64
         SizeOfStruct As Long ' set to sizeof(IMAGEHLP_SYMBOL64)
         Address As LongLong ' virtual address including dll base address
@@ -873,100 +648,48 @@ End Enum
         Name(0 To MAX_SYM_NAME) As Integer ' symbol name (null terminated string)
     End Type
     
+    [Description("⚠️ **WARNING:** LenB is invalid, because the Name array in sym is expanded; sym.Name already holds MAX_SYM_NAME + 1 characters.")]
     Public Type IMAGEHLP_SYMBOLW64_PACKAGE
-        sym As IMAGEHLP_SYMBOL64
-        name(0 To (MAX_SYM_NAME)) As Integer
+        sym As IMAGEHLP_SYMBOLW64
+        name(0 To (MAX_SYM_NAME - 1)) As Integer
     End Type
     
-    #If Win64 Then
-    Public Type IMAGEHLP_SYMBOL
-        SizeOfStruct As Long ' set to sizeof(IMAGEHLP_SYMBOL64)
-        Address As LongLong ' virtual address including dll base address
-        Size As Long ' estimated size of symbol, can be zero
-        Flags As Long ' info about the symbols, see the SYMF defines
-        MaxNameLength As Long ' maximum size of symbol name in 'Name'
-        Name(0 To MAX_SYM_NAME) As Byte ' symbol name (null terminated string)
-    End Type
-    
-    Public Type IMAGEHLP_SYMBOL_PACKAGE
-        sym As IMAGEHLP_SYMBOL
-        name(0 To (MAX_SYM_NAME)) As Byte
-    End Type
-    
-    Public Type IMAGEHLP_SYMBOLW
-        SizeOfStruct As Long ' set to sizeof(IMAGEHLP_SYMBOL64)
-        Address As LongLong ' virtual address including dll base address
-        Size As Long ' estimated size of symbol, can be zero
-        Flags As Long ' info about the symbols, see the SYMF defines
-        MaxNameLength As Long ' maximum size of symbol name in 'Name'
-        Name(0 To MAX_SYM_NAME) As Integer ' symbol name (null terminated string)
-    End Type
-    
-    Public Type IMAGEHLP_SYMBOLW_PACKAGE
-        sym As IMAGEHLP_SYMBOL
-        name(0 To (MAX_SYM_NAME)) As Integer
-    End Type
-    #Else
+    'On x64, IMAGEHLP_SYMBOL, IMAGEHLP_SYMBOLW and their packages are aliases of the 64-bit types (end of this file).
+    #If Win64 = 0 Then
+    [Description("⚠️ **WARNING:** Buffered array substituted for the 1-character SDK Name array. LenB is invalid; set SizeOfStruct to 24, the SDK sizeof(IMAGEHLP_SYMBOL), and MaxNameLength to MAX_SYM_NAME.")]
     Public Type IMAGEHLP_SYMBOL
         SizeOfStruct As Long ' set to sizeof(IMAGEHLP_SYMBOL64)
         Address As Long ' virtual address including dll base address
         Size As Long ' estimated size of symbol, can be zero
         Flags As Long ' info about the symbols, see the SYMF defines
         MaxNameLength As Long ' maximum size of symbol name in 'Name'
-        Name(0 To MAX_SYM_NAME) As Byte ' symbol name (null terminated string)
+        Name(0 To MAX_SYM_NAME - 1) As Byte ' symbol name (null terminated string)
     End Type
     
+    [Description("⚠️ **WARNING:** LenB is invalid, because the Name array in sym is expanded; sym.Name already holds MAX_SYM_NAME + 1 characters.")]
     Public Type IMAGEHLP_SYMBOL_PACKAGE
         sym As IMAGEHLP_SYMBOL
-        name(0 To (MAX_SYM_NAME)) As Byte
+        name(0 To (MAX_SYM_NAME - 1)) As Byte
     End Type
     
+    [Description("⚠️ **WARNING:** Buffered array substituted for the 1-character SDK Name array. LenB is invalid; set SizeOfStruct to 24, the SDK sizeof(IMAGEHLP_SYMBOLW), and MaxNameLength to MAX_SYM_NAME.")]
     Public Type IMAGEHLP_SYMBOLW
         SizeOfStruct As Long ' set to sizeof(IMAGEHLP_SYMBOL64)
         Address As Long ' virtual address including dll base address
         Size As Long ' estimated size of symbol, can be zero
         Flags As Long ' info about the symbols, see the SYMF defines
         MaxNameLength As Long ' maximum size of symbol name in 'Name'
-        Name(0 To MAX_SYM_NAME) As Integer ' symbol name (null terminated string)
+        Name(0 To MAX_SYM_NAME - 1) As Integer ' symbol name (null terminated string)
     End Type
     
+    [Description("⚠️ **WARNING:** LenB is invalid, because the Name array in sym is expanded; sym.Name already holds MAX_SYM_NAME + 1 characters.")]
     Public Type IMAGEHLP_SYMBOLW_PACKAGE
-        sym As IMAGEHLP_SYMBOL
-        name(0 To (MAX_SYM_NAME)) As Integer
+        sym As IMAGEHLP_SYMBOLW
+        name(0 To (MAX_SYM_NAME - 1)) As Integer
     End Type
     #End If
     
-    'Alias IMAGEHLP_MODULE64 As IMAGEHLP_MODULEW64
-    Public Type IMAGEHLP_MODULE64
-        SizeOfStruct As Long ' set to sizeof(IMAGEHLP_MODULE64)
-        BaseOfImage As LongLong ' base load address of module
-        ImageSize As Long ' virtual size of the loaded module
-        TimeDateStamp As Long ' date/time stamp from pe header
-        CheckSum As Long ' checksum from the pe header
-        NumSyms As Long ' number of symbols in the symbol table
-        SymType As SYM_TYPE ' type of symbols loaded
-        ModuleName(0 To 31) As Integer ' module name
-        ImageName(0 To 255) As Integer ' image name
-        LoadedImageName(0 To 255) As Integer ' symbol file name
-        ' new elements: 07-Jun-2002
-        LoadedPdbName(0 To 255) As Integer ' pdb file name
-        CVSig As Long ' Signature of the CV record in the debug directories
-        CVData(0 To (MAX_PATH * 3 - 1)) As Integer ' Contents of the CV record
-        PdbSig As Long ' Signature of PDB
-        PdbSig70 As UUID ' Signature of PDB (VC 7 and up)
-        PdbAge As Long ' DBI age of pdb
-        PdbUnmatched As BOOL ' loaded an unmatched pdb
-        DbgUnmatched As BOOL ' loaded an unmatched dbg
-        LineNumbers As BOOL ' we have line number information
-        GlobalSymbols As BOOL ' we have internal symbol information
-        TypeInfo As BOOL ' we have type information
-        ' new elements: 17-Dec-2003
-        SourceIndexed As BOOL ' pdb supports source server
-        Publics As BOOL ' contains public symbols
-        ' new element: 15-Jul-2009
-        MachineType As Long ' IMAGE_FILE_MACHINE_XXX from ntimage.h and winnt.h
-        Reserved As Long ' Padding - don't remove.
-    End Type
+    'IMAGEHLP_MODULE64 is an alias of IMAGEHLP_MODULEW64 (end of this file).
     Public Type IMAGEHLP_MODULE64_EX
         Module As IMAGEHLP_MODULE64
         RegionFlags As DbgModuleRegionFlags ' Region Search Flags - IMAGEHLP_MODULE_REGION_XXX
@@ -1014,83 +737,13 @@ End Enum
     End Enum
     
     #If Win64 Then
-    Public Type IMAGEHLP_MODULE
-        SizeOfStruct As Long ' set to sizeof(IMAGEHLP_MODULE64)
-        BaseOfImage As LongLong ' base load address of module
-        ImageSize As Long ' virtual size of the loaded module
-        TimeDateStamp As Long ' date/time stamp from pe header
-        CheckSum As Long ' checksum from the pe header
-        NumSyms As Long ' number of symbols in the symbol table
-        SymType As SYM_TYPE ' type of symbols loaded
-        ModuleName(0 To 31) As Integer ' module name
-        ImageName(0 To 255) As Integer ' image name
-        LoadedImageName(0 To 255) As Integer ' symbol file name
-        ' new elements: 07-Jun-2002
-        LoadedPdbName(0 To 255) As Integer ' pdb file name
-        CVSig As Long ' Signature of the CV record in the debug directories
-        CVData(0 To (MAX_PATH * 3 - 1)) As Integer ' Contents of the CV record
-        PdbSig As Long ' Signature of PDB
-        PdbSig70 As UUID ' Signature of PDB (VC 7 and up)
-        PdbAge As Long ' DBI age of pdb
-        PdbUnmatched As BOOL ' loaded an unmatched pdb
-        DbgUnmatched As BOOL ' loaded an unmatched dbg
-        LineNumbers As BOOL ' we have line number information
-        GlobalSymbols As BOOL ' we have internal symbol information
-        TypeInfo As BOOL ' we have type information
-        ' new elements: 17-Dec-2003
-        SourceIndexed As BOOL ' pdb supports source server
-        Publics As BOOL ' contains public symbols
-        ' new element: 15-Jul-2009
-        MachineType As Long ' IMAGE_FILE_MACHINE_XXX from ntimage.h and winnt.h
-        Reserved As Long ' Padding - don't remove.
-    End Type
-    Public Type IMAGEHLP_MODULEW
-        SizeOfStruct As Long ' set to sizeof(IMAGEHLP_MODULE64)
-        BaseOfImage As LongLong ' base load address of module
-        ImageSize As Long ' virtual size of the loaded module
-        TimeDateStamp As Long ' date/time stamp from pe header
-        CheckSum As Long ' checksum from the pe header
-        NumSyms As Long ' number of symbols in the symbol table
-        SymType As SYM_TYPE ' type of symbols loaded
-        ModuleName(0 To 31) As Integer ' module name
-        ImageName(0 To 255) As Integer ' image name
-        LoadedImageName(0 To 255) As Integer ' symbol file name
-        ' new elements: 07-Jun-2002
-        LoadedPdbName(0 To 255) As Integer ' pdb file name
-        CVSig As Long ' Signature of the CV record in the debug directories
-        CVData(0 To (MAX_PATH * 3 - 1)) As Integer ' Contents of the CV record
-        PdbSig As Long ' Signature of PDB
-        PdbSig70 As UUID ' Signature of PDB (VC 7 and up)
-        PdbAge As Long ' DBI age of pdb
-        PdbUnmatched As BOOL ' loaded an unmatched pdb
-        DbgUnmatched As BOOL ' loaded an unmatched dbg
-        LineNumbers As BOOL ' we have line number information
-        GlobalSymbols As BOOL ' we have internal symbol information
-        TypeInfo As BOOL ' we have type information
-        ' new elements: 17-Dec-2003
-        SourceIndexed As BOOL ' pdb supports source server
-        Publics As BOOL ' contains public symbols
-        ' new element: 15-Jul-2009
-        MachineType As Long ' IMAGE_FILE_MACHINE_XXX from ntimage.h and winnt.h
-        Reserved As Long ' Padding - don't remove.
-    End Type
+    'On x64, IMAGEHLP_MODULE and IMAGEHLP_MODULEW are aliases of the 64-bit types (end of this file).
     Public Type IMAGEHLP_MODULE_EX
         Module As IMAGEHLP_MODULE
         RegionFlags As DbgModuleRegionFlags ' Region Search Flags - IMAGEHLP_MODULE_REGION_XXX
     End Type
     #Else
-    Public Type IMAGEHLP_MODULE
-        SizeOfStruct As Long ' set to sizeof(IMAGEHLP_MODULE)
-        BaseOfImage As Long ' base load address of module
-        ImageSize As Long ' virtual size of the loaded module
-        TimeDateStamp As Long ' date/time stamp from pe header
-        CheckSum As Long ' checksum from the pe header
-        NumSyms As Long ' number of symbols in the symbol table
-        SymType As SYM_TYPE ' type of symbols loaded
-        ModuleName(0 To 31) As Integer ' module name
-        ImageName(0 To 255) As Integer ' image name
-        LoadedImageName(0 To 255) As Integer ' symbol file name
-    End Type
+    'On x86, IMAGEHLP_MODULE is an alias of IMAGEHLP_MODULEW, to go with SymGetModuleInfo -> SymGetModuleInfoW (end of this file).
     Public Type IMAGEHLP_MODULEW
         SizeOfStruct As Long ' set to sizeof(IMAGEHLP_MODULE)
         BaseOfImage As Long ' base load address of module
@@ -1105,13 +758,7 @@ End Enum
     End Type
     #End If
     
-    Public Type IMAGEHLP_LINE64
-        SizeOfStruct As Long ' set to sizeof(IMAGEHLP_LINE64)
-        Key As LongPtr ' internal
-        LineNumber As Long ' line number in file
-        FileName As LongPtr ' full filename
-        Address As LongLong ' first instruction of line
-    End Type
+    'IMAGEHLP_LINE64 is an alias of IMAGEHLP_LINEW64 (end of this file).
     
     Public Type IMAGEHLP_LINEW64
         SizeOfStruct As Long ' set to sizeof(IMAGEHLP_LINE64)
@@ -1121,29 +768,9 @@ End Enum
         Address As LongLong ' first instruction of line
     End Type
     
-    #If Win64 Then
-    Public Type IMAGEHLP_LINE
-        SizeOfStruct As Long ' set to sizeof(IMAGEHLP_LINE64)
-        Key As LongPtr ' internal
-        LineNumber As Long ' line number in file
-        FileName As LongPtr ' full filename
-        Address As LongLong ' first instruction of line
-    End Type
-    Public Type IMAGEHLP_LINEW
-        SizeOfStruct As Long ' set to sizeof(IMAGEHLP_LINE64)
-        Key As LongPtr ' internal
-        LineNumber As Long ' line number in file
-        FileName As LongPtr ' full filename
-        Address As LongLong ' first instruction of line
-    End Type
-    #Else
-    Public Type IMAGEHLP_LINE
-        SizeOfStruct As Long ' set to sizeof(IMAGEHLP_LINE)
-        Key As LongPtr ' internal
-        LineNumber As Long ' line number in file
-        FileName As LongPtr ' full filename
-        Address As Long ' first instruction of line
-    End Type
+    'IMAGEHLP_LINE is an alias of IMAGEHLP_LINE64 on x64 and of IMAGEHLP_LINEW on x86, where the
+    'SymGetLine* functions map to the W exports; IMAGEHLP_LINEW is an alias on x64 (end of this file).
+    #If Win64 = 0 Then
     Public Type IMAGEHLP_LINEW
         SizeOfStruct As Long ' set to sizeof(IMAGEHLP_LINE64)
         Key As LongPtr ' internal
@@ -1153,10 +780,7 @@ End Enum
     End Type
     #End If
     
-    Public Type SOURCEFILE
-        ModBase As LongLong ' base address of loaded module
-        FileName As LongPtr ' full filename of source
-    End Type
+    'SOURCEFILE is an alias of SOURCEFILEW (end of this file).
     
     Public Type SOURCEFILEW
         ModBase As LongLong ' base address of loaded module
@@ -1174,6 +798,7 @@ End Enum
         CBA_SET_OPTIONS = &H00000008
         CBA_EVENT = &H00000010
         CBA_DEFERRED_SYMBOL_LOAD_PARTIAL = &H00000020
+        CBA_QUERY_IF_SYMBOL_DOWNLOAD_DISALLOWED = &H00000040
         CBA_DEBUG_INFO = &H10000000
         CBA_SRCSRV_INFO = &H20000000
         CBA_SRCSRV_EVENT = &H40000000
@@ -1204,38 +829,23 @@ End Enum
     Public Const EVENT_SRCSPEW  = 100
     Public Const EVENT_SRCSPEW_END  = 199
     
-    Public Type IMAGEHLP_CBA_EVENT
-        severity As DbgSeverityLevels ' values from sevInfo to sevFatal
-        code As Long ' numerical code IDs the error
-        desc As LongPtr ' may contain a text description of the error
-        object As LongPtr ' value dependant upon the error code
-    End Type
+    'IMAGEHLP_CBA_EVENT is an alias of IMAGEHLP_CBA_EVENTW (end of this file).
     Public Type IMAGEHLP_CBA_EVENTW
-        severity As Long ' values from sevInfo to sevFatal
+        severity As DbgSeverityLevels ' values from sevInfo to sevFatal
         code As Long ' numerical code IDs the error
         desc As LongPtr 'PCWSTR ' may contain a text description of the error
         object As LongPtr ' value dependant upon the error code
     End Type
     
-    'Alias IMAGEHLP_DEFERRED_SYMBOL_LOAD64 As IMAGEHLP_DEFERRED_SYMBOL_LOADW64
-    Public Type IMAGEHLP_DEFERRED_SYMBOL_LOAD64
-        SizeOfStruct As Long ' set to sizeof(IMAGEHLP_DEFERRED_SYMBOL_LOAD64)
-        BaseOfImage As LongLong ' base load address of module
-        CheckSum As Long ' checksum from the pe header
-        TimeDateStamp As Long ' date/time stamp from pe header
-        FileName(0 To (MAX_PATH - 1)) As Integer ' symbols file or image name
-        Reparse As Byte ' load failure reparse
-        hFile As LongPtr ' file handle, if passed
-        Flags As DbgDslFlags '
-    End Type
+    'IMAGEHLP_DEFERRED_SYMBOL_LOAD64 is an alias of IMAGEHLP_DEFERRED_SYMBOL_LOADW64 (end of this file).
     
     Public Type IMAGEHLP_DEFERRED_SYMBOL_LOADW64
         SizeOfStruct As Long ' set to sizeof(IMAGEHLP_DEFERRED_SYMBOL_LOADW64)
         BaseOfImage As LongLong ' base load address of module
         CheckSum As Long ' checksum from the pe header
         TimeDateStamp As Long ' date/time stamp from pe header
-        FileName(0 To (MAX_PATH - 1)) As Integer ' symbols file or image name
-        Reparse As Byte ' load failure reparse
+        FileName(0 To MAX_PATH) As Integer ' symbols file or image name
+        Reparse As CBoolean ' load failure reparse
         hFile As LongPtr ' file handle, if passed
         Flags As DbgDslFlags '
     End Type
@@ -1248,25 +858,15 @@ End Enum
         FLAG_OVERRIDE_ARM_MACHINE_TYPE = &H10
     End Enum
     
-    #If Win64 Then
-    Public Type IMAGEHLP_DEFERRED_SYMBOL_LOAD
-        SizeOfStruct As Long ' set to sizeof(IMAGEHLP_DEFERRED_SYMBOL_LOAD64)
-        BaseOfImage As LongLong ' base load address of module
-        CheckSum As Long ' checksum from the pe header
-        TimeDateStamp As Long ' date/time stamp from pe header
-        FileName(0 To (MAX_PATH - 1)) As Byte ' symbols file or image name
-        Reparse As Byte ' load failure reparse
-        hFile As LongPtr ' file handle, if passed
-        Flags As DbgDslFlags '
-    End Type
-    #Else
+    'On x64, IMAGEHLP_DEFERRED_SYMBOL_LOAD is an alias of IMAGEHLP_DEFERRED_SYMBOL_LOAD64, which is W (end of this file).
+    #If Win64 = 0 Then
     Public Type IMAGEHLP_DEFERRED_SYMBOL_LOAD
         SizeOfStruct As Long ' set to sizeof(IMAGEHLP_DEFERRED_SYMBOL_LOAD)
         BaseOfImage As Long ' base load address of module
         CheckSum As Long ' checksum from the pe header
         TimeDateStamp As Long ' date/time stamp from pe header
         FileName(0 To (MAX_PATH - 1)) As Byte ' symbols file or image name
-        Reparse As Byte ' load failure reparse
+        Reparse As CBoolean ' load failure reparse
         hFile As LongPtr ' file handle, if passed
     End Type
     #End If
@@ -1274,18 +874,12 @@ End Enum
     Public Type IMAGEHLP_DUPLICATE_SYMBOL64
         SizeOfStruct As Long ' set to sizeof(IMAGEHLP_DUPLICATE_SYMBOL64)
         NumberOfDups As Long ' number of duplicates in the Symbol array
-        Symbol As LongLong 'PIMAGEHLP_SYMBOL64 ' array of duplicate symbols
-        SelectedSymbol As Long ' symbol selected (-1 to start)
-    End Type
-    
-    #If Win64 Then
-    Public Type IMAGEHLP_DUPLICATE_SYMBOL
-        SizeOfStruct As Long ' set to sizeof(IMAGEHLP_DUPLICATE_SYMBOL64)
-        NumberOfDups As Long ' number of duplicates in the Symbol array
         Symbol As LongPtr 'PIMAGEHLP_SYMBOL64 ' array of duplicate symbols
         SelectedSymbol As Long ' symbol selected (-1 to start)
     End Type
-    #Else
+    
+    'On x64, IMAGEHLP_DUPLICATE_SYMBOL is an alias of IMAGEHLP_DUPLICATE_SYMBOL64 (end of this file).
+    #If Win64 = 0 Then
     Public Type IMAGEHLP_DUPLICATE_SYMBOL
         SizeOfStruct As Long ' set to sizeof(IMAGEHLP_DUPLICATE_SYMBOL)
         NumberOfDups As Long ' number of duplicates in the Symbol array
@@ -1294,7 +888,7 @@ End Enum
     End Type
     #End If
     
-    Public Type IMAGEHLP_JIT_SYMBOL_MAP
+    Public Type IMAGEHLP_JIT_SYMBOLMAP
         SizeOfStruct As Long ' set to sizeof(IMAGEHLP_JIT_SYMBOL_MAP)
         Address As LongLong ' address to map to JIT association with an image
         BaseOfImage As LongLong ' base load address (0 == unmapped)
@@ -1302,10 +896,10 @@ End Enum
     
     Public Declare PtrSafe Function SymSetParentWindow Lib "dbghelp" (ByVal hwnd As LongPtr) As BOOL
     Public Declare PtrSafe Function SymGetParentWindow Lib "dbghelp" (pHwnd As LongPtr) As BOOL
-    Public DeclareWide PtrSafe Function SymSetHomeDirectory Lib "dbghelp" (ByVal hProcess As LongPtr, Optional ByVal dir As String) As LongPtr
+    Public DeclareWide PtrSafe Function SymSetHomeDirectory Lib "dbghelp" Alias "SymSetHomeDirectoryW" (ByVal hProcess As LongPtr, Optional ByVal dir As String) As LongPtr
     Public Declare PtrSafe Function SymSetHomeDirectoryW Lib "dbghelp" (ByVal hProcess As LongPtr, Optional ByVal dir As LongPtr) As LongPtr
-    Public DeclareWide PtrSafe Function SymGetHomeDirectory Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal dir As String, ByVal size As LongPtr) As LongPtr
-    Public Declare PtrSafe Function SymGetHomeDirectoryW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal dir As LongPtr, ByVal size As LongPtr) As LongPtr
+    Public DeclareWide PtrSafe Function SymGetHomeDirectory Lib "dbghelp" Alias "SymGetHomeDirectoryW" (ByVal Type As IMAGEHLP_HD_TYPE, ByVal dir As String, ByVal size As LongPtr) As LongPtr
+    Public Declare PtrSafe Function SymGetHomeDirectoryW Lib "dbghelp" (ByVal Type As IMAGEHLP_HD_TYPE, ByVal dir As LongPtr, ByVal size As LongPtr) As LongPtr
            
     Public Enum IMAGEHLP_HD_TYPE
         hdBase = 0 ' root directory for dbghelp
@@ -1361,6 +955,7 @@ End Enum
         SYMOPT_EX_LASTVALIDDEBUGDIRECTORY  ' For entries with multiple debug directories: prefer the last to the first
         SYMOPT_EX_NOIMPLICITPATTERNSEARCH  ' For SymEnum* APIs: never implicitly run a pattern search without explicit pattern characters
         SYMOPT_EX_NEVERLOADSYMBOLS  ' Never try to load and parse symbols
+        SYMOPT_EX_DISALLOW_NETWORK_PATHS  ' Don't allow network paths
         SYMOPT_EX_MAX   ' Unused
     End Enum
     
@@ -1372,18 +967,10 @@ End Enum
     Public Declare PtrSafe Function SymMatchStringA Lib "dbghelp" (ByVal strng As String, ByVal expression As String, ByVal fCase As BOOL) As BOOL
     Public Declare PtrSafe Function SymMatchStringW Lib "dbghelp" (ByVal strng As LongPtr, ByVal expression As LongPtr, ByVal fCase As BOOL) As BOOL
     Public DeclareWide PtrSafe Function SymMatchString Lib "dbghelp" Alias "SymMatchStringW" (ByVal strng As String, ByVal expression As String, ByVal fCase As BOOL) As BOOL
-    ' typedef BOOL
-    ' (CALLBACK *PSYM_ENUMSOURCEFILES_CALLBACK)(
-        ' _In_ PSOURCEFILE pSourceFile,
-        ' _In_opt_ PVOID UserContext
-        ' );    
-    ' typedef BOOL
-    ' (CALLBACK *PSYM_ENUMSOURCEFILES_CALLBACKW)(
-        ' _In_ PSOURCEFILEW pSourceFile,
-        ' _In_opt_ PVOID UserContext
-        ' );
-    Public DeclareWide PtrSafe Function SymEnumSourceFiles Lib "dbghelp" Alias "SymEnumSourceFilesW" (ByVal hProcess As LongPtr, ByVal ModBase As LongPtr, ByVal Mask As String, ByVal cbSrcFiles As LongPtr, Optional ByVal UserContext As LongPtr) As BOOL
-    Public Declare PtrSafe Function SymEnumSourceFilesW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal ModBase As LongPtr, ByVal Mask As LongPtr, ByVal cbSrcFiles As LongPtr, Optional ByVal UserContext As LongPtr) As BOOL
+    Public Delegate Function PSYM_ENUMSOURCEFILES_CALLBACK (pSourceFile As SOURCEFILE, ByVal UserContext As LongPtr) As BOOL
+    Public Delegate Function PSYM_ENUMSOURCEFILES_CALLBACKW (pSourceFile As SOURCEFILEW, ByVal UserContext As LongPtr) As BOOL
+    Public DeclareWide PtrSafe Function SymEnumSourceFiles Lib "dbghelp" Alias "SymEnumSourceFilesW" (ByVal hProcess As LongPtr, ByVal ModBase As LongLong, ByVal Mask As String, ByVal cbSrcFiles As LongPtr, Optional ByVal UserContext As LongPtr) As BOOL
+    Public Declare PtrSafe Function SymEnumSourceFilesW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal ModBase As LongLong, ByVal Mask As LongPtr, ByVal cbSrcFiles As LongPtr, Optional ByVal UserContext As LongPtr) As BOOL
     Public DeclareWide PtrSafe Function SymEnumerateModules64 Lib "dbghelp" Alias "SymEnumerateModulesW64" (ByVal hProcess As LongPtr, ByVal EnumModulesCallback As LongPtr, Optional ByVal UserContext As LongPtr) As BOOL
     Public Declare PtrSafe Function SymEnumerateModulesW64 Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal EnumModulesCallback As LongPtr, Optional ByVal UserContext As LongPtr) As BOOL
     #If Win64 Then
@@ -1392,7 +979,13 @@ End Enum
     Public DeclareWide PtrSafe Function SymEnumerateModules Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal EnumModulesCallback As LongPtr, Optional ByVal UserContext As LongPtr) As BOOL
     #End If
     
+    'Non-SDK names kept for compatibility. The SDK names are PENUMLOADED_MODULES_CALLBACK, PENUMLOADED_MODULES_CALLBACK64
+    'and PENUMLOADED_MODULES_CALLBACKW64, with the other callbacks above.
+    #If Win64 Then
+    Public Delegate Function EnumerateLoadedModulesProc (ByVal ModuleName As LongPtr, ByVal ModuleBase As LongLong, ByVal ModuleSize As Long, ByVal UserContext As LongPtr) As BOOL
+    #Else
     Public Delegate Function EnumerateLoadedModulesProc (ByVal ModuleName As LongPtr, ByVal ModuleBase As Long, ByVal ModuleSize As Long, ByVal UserContext As LongPtr) As BOOL
+    #End If
     Public Delegate Function EnumerateLoadedModulesProc64 (ByVal ModuleName As LongPtr, ByVal ModuleBase As LongLong, ByVal ModuleSize As Long, ByVal UserContext As LongPtr) As BOOL
     Public Delegate Function EnumerateLoadedModulesProcW64 (ByVal ModuleName As LongPtr, ByVal ModuleBase As LongLong, ByVal ModuleSize As Long, ByVal UserContext As LongPtr) As BOOL
             
@@ -1439,34 +1032,18 @@ End Enum
     Public Declare PtrSafe Function SymGetModuleBase Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal dwAddr As Long) As Long
     #End If
     
-    Public Type SRCCODEINFO
-        SizeOfStruct As Long ' set to sizeof(SRCCODEINFO)
-        Key As LongPtr ' not used
-        ModBase As LongLong ' base address of module this applies to
-        Obj(0 To (MAX_PATH - 1)) As Integer ' the object file within the module
-        FileName(0 To (MAX_PATH - 1)) As Integer ' full filename
-        LineNumber As Long ' line number in file
-        Address As LongLong ' first instruction of line
-    End Type
+    'SRCCODEINFO is an alias of SRCCODEINFOW (end of this file).
     Public Type SRCCODEINFOW
         SizeOfStruct As Long ' set to sizeof(SRCCODEINFO)
         Key As LongPtr ' not used
         ModBase As LongLong ' base address of module this applies to
-        Obj(0 To (MAX_PATH - 1)) As Integer ' the object file within the module
-        FileName(0 To (MAX_PATH - 1)) As Integer ' full filename
+        Obj(0 To MAX_PATH) As Integer ' the object file within the module
+        FileName(0 To MAX_PATH) As Integer ' full filename
         LineNumber As Long ' line number in file
         Address As LongLong ' first instruction of line
     End Type
-    ' typedef BOOL
-    ' (CALLBACK *PSYM_ENUMLINES_CALLBACK)(
-        ' _In_ PSRCCODEINFO LineInfo,
-        ' _In_opt_ PVOID UserContext
-        ' );
-    ' typedef BOOL
-    ' (CALLBACK *PSYM_ENUMLINES_CALLBACKW)(
-        ' _In_ PSRCCODEINFOW LineInfo,
-        ' _In_opt_ PVOID UserContext
-        ' );
+    Public Delegate Function PSYM_ENUMLINES_CALLBACK (LineInfo As SRCCODEINFO, ByVal UserContext As LongPtr) As BOOL
+    Public Delegate Function PSYM_ENUMLINES_CALLBACKW (LineInfo As SRCCODEINFOW, ByVal UserContext As LongPtr) As BOOL
     Public DeclareWide PtrSafe Function SymEnumLines Lib "dbghelp" Alias "SymEnumLinesW" (ByVal hProcess As LongPtr, ByVal Base As LongLong, ByVal Obj As String, ByVal File As String, ByVal EnumLinesCallback As LongPtr, Optional ByVal UserContext As LongPtr) As BOOL
     Public Declare PtrSafe Function SymEnumLinesW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal Base As LongLong, ByVal Obj As LongPtr, ByVal File As LongPtr, ByVal EnumLinesCallback As LongPtr, Optional ByVal UserContext As LongPtr) As BOOL
     Public DeclareWide PtrSafe Function SymGetLineFromAddr64 Lib "dbghelp" Alias "SymGetLineFromAddrW64" (ByVal hProcess As LongPtr, ByVal dwAddr As LongLong, pdwDisplacement As Long, Line64 As IMAGEHLP_LINE64) As BOOL
@@ -1501,8 +1078,8 @@ End Enum
     Public Declare PtrSafe Function SymGetLineFromAddr Lib "dbghelp" Alias "SymGetLineFromAddrW64" (ByVal hProcess As LongPtr, ByVal dwAddr As LongLong, pdwDisplacement As Long, Line64 As IMAGEHLP_LINEW64) As BOOL
     Public Declare PtrSafe Function SymGetLineFromAddrW Lib "dbghelp" Alias "SymGetLineFromAddrW64" (ByVal hProcess As LongPtr, ByVal dwAddr As LongLong, pdwDisplacement As Long, Line64 As IMAGEHLP_LINEW64) As BOOL
     #Else
-    Public Declare PtrSafe Function SymGetLineFromAddr Lib "dbghelp" Alias "SymGetLineFromAddrW" (ByVal hProcess As LongPtr, ByVal dwAddr As LongLong, pdwDisplacement As Long, Line As IMAGEHLP_LINE) As BOOL
-    Public Declare PtrSafe Function SymGetLineFromAddrW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal dwAddr As LongLong, pdwDisplacement As Long, Line As IMAGEHLP_LINEW) As BOOL
+    Public Declare PtrSafe Function SymGetLineFromAddr Lib "dbghelp" Alias "SymGetLineFromAddrW" (ByVal hProcess As LongPtr, ByVal dwAddr As Long, pdwDisplacement As Long, Line As IMAGEHLP_LINE) As BOOL
+    Public Declare PtrSafe Function SymGetLineFromAddrW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal dwAddr As Long, pdwDisplacement As Long, Line As IMAGEHLP_LINEW) As BOOL
     #End If
      
     Public DeclareWide PtrSafe Function SymGetLineFromName64 Lib "dbghelp" Alias "SymGetLineFromNameW64" (ByVal hProcess As LongPtr, ByVal ModuleName As String, ByVal FileName As String, ByVal dwLineNumber As Long, plDisplacement As Long, Line As IMAGEHLP_LINEW64) As BOOL
@@ -1510,10 +1087,11 @@ End Enum
     #If Win64 Then
     Public DeclareWide PtrSafe Function SymGetLineFromName Lib "dbghelp" Alias "SymGetLineFromNameW64" (ByVal hProcess As LongPtr, ByVal ModuleName As String, ByVal FileName As String, ByVal dwLineNumber As Long, plDisplacement As Long, Line As IMAGEHLP_LINEW64) As BOOL
     #Else
-    Public DeclareWide PtrSafe Function SymGetLineFromName Lib "dbghelp" Alias "SymGetLineFromNameW" (ByVal hProcess As LongPtr, ByVal ModuleName As String, ByVal FileName As String, ByVal dwLineNumber As Long, plDisplacement As Long, Line As IMAGEHLP_LINE) As BOOL
+    [Description("There is no 32-bit SymGetLineFromNameW, so this calls SymGetLineFromNameW64, as the x64 version does.")]
+    Public DeclareWide PtrSafe Function SymGetLineFromName Lib "dbghelp" Alias "SymGetLineFromNameW64" (ByVal hProcess As LongPtr, ByVal ModuleName As String, ByVal FileName As String, ByVal dwLineNumber As Long, plDisplacement As Long, Line As IMAGEHLP_LINEW64) As BOOL
     #End If
     
-    Public DeclareWide PtrSafe Function SymGetLineNext64 Lib "dbghelp" Alias "SymGetLineNextW64" (ByVal hProcess As LongPtr, Line As IMAGEHLP_LINE) As BOOL
+    Public DeclareWide PtrSafe Function SymGetLineNext64 Lib "dbghelp" Alias "SymGetLineNextW64" (ByVal hProcess As LongPtr, Line As IMAGEHLP_LINE64) As BOOL
     Public Declare PtrSafe Function SymGetLineNextW64 Lib "dbghelp" (ByVal hProcess As LongPtr, Line As IMAGEHLP_LINEW64) As BOOL
     #If Win64 Then
     Public DeclareWide PtrSafe Function SymGetLineNext Lib "dbghelp" Alias "SymGetLineNextW64" (ByVal hProcess As LongPtr, Line As IMAGEHLP_LINE) As BOOL
@@ -1523,13 +1101,13 @@ End Enum
     Public Declare PtrSafe Function SymGetLineNextW Lib "dbghelp" (ByVal hProcess As LongPtr, Line As IMAGEHLP_LINEW) As BOOL
     #End If
     
-    Public DeclareWide PtrSafe Function SymGetLinePrev64 Lib "dbghelp" Alias "SymGetLinePrevW64" (ByVal hProcess As LongPtr, Line As IMAGEHLP_LINE) As BOOL
+    Public DeclareWide PtrSafe Function SymGetLinePrev64 Lib "dbghelp" Alias "SymGetLinePrevW64" (ByVal hProcess As LongPtr, Line As IMAGEHLP_LINE64) As BOOL
     Public Declare PtrSafe Function SymGetLinePrevW64 Lib "dbghelp" (ByVal hProcess As LongPtr, Line As IMAGEHLP_LINEW64) As BOOL
     #If Win64 Then
     Public DeclareWide PtrSafe Function SymGetLinePrev Lib "dbghelp" Alias "SymGetLinePrevW64" (ByVal hProcess As LongPtr, Line As IMAGEHLP_LINE) As BOOL
     Public DeclareWide PtrSafe Function SymGetLinePrevW Lib "dbghelp" Alias "SymGetLinePrevW64" (ByVal hProcess As LongPtr, Line As IMAGEHLP_LINEW64) As BOOL
     #Else
-    Public DeclareWide PtrSafe Function SymGetLinePrev Lib "dbghelp" Alias "SymGetLineNextW" (ByVal hProcess As LongPtr, Line As IMAGEHLP_LINE) As BOOL
+    Public DeclareWide PtrSafe Function SymGetLinePrev Lib "dbghelp" Alias "SymGetLinePrevW" (ByVal hProcess As LongPtr, Line As IMAGEHLP_LINE) As BOOL
     Public Declare PtrSafe Function SymGetLinePrevW Lib "dbghelp" (ByVal hProcess As LongPtr, Line As IMAGEHLP_LINEW) As BOOL
     #End If
     
@@ -1540,9 +1118,18 @@ End Enum
     Public Declare PtrSafe Function SymGetSourceFileW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal Base As LongLong, ByVal Params As LongPtr, ByVal FileSpec As LongPtr, ByVal FilePath As LongPtr, ByVal Size As Long) As BOOL
     Public DeclareWide PtrSafe Function SymGetSourceFileToken Lib "dbghelp" Alias "SymGetSourceFileTokenW" (ByVal hProcess As LongPtr, ByVal Base As LongLong, ByVal FileSpec As String, Token As LongPtr, Size As Long) As BOOL
     Public Declare PtrSafe Function SymGetSourceFileTokenW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal Base As LongLong, ByVal FileSpec As LongPtr, Token As LongPtr, Size As Long) As BOOL
-     'BREAK LINE 2549
-     
-     'RESUME LINE 2623
+    Public DeclareWide PtrSafe Function SymGetSourceFileTokenByTokenName Lib "dbghelp" Alias "SymGetSourceFileTokenByTokenNameW" (ByVal hProcess As LongPtr, ByVal Base As LongLong, ByVal FileSpec As String, ByVal TokenName As String, ByVal TokenParameters As String, Token As LongPtr, Size As Long) As BOOL
+    Public Declare PtrSafe Function SymGetSourceFileTokenByTokenNameW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal Base As LongLong, ByVal FileSpec As LongPtr, ByVal TokenName As LongPtr, ByVal TokenParameters As LongPtr, Token As LongPtr, Size As Long) As BOOL
+    Public DeclareWide PtrSafe Function SymGetSourceFileChecksum Lib "dbghelp" Alias "SymGetSourceFileChecksumW" (ByVal hProcess As LongPtr, ByVal Base As LongLong, ByVal FileSpec As String, pCheckSumType As Long, pChecksum As Any, ByVal checksumSize As Long, pActualBytesWritten As Long) As BOOL
+    Public Declare PtrSafe Function SymGetSourceFileChecksumW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal Base As LongLong, ByVal FileSpec As LongPtr, pCheckSumType As Long, pChecksum As Any, ByVal checksumSize As Long, pActualBytesWritten As Long) As BOOL
+    Public DeclareWide PtrSafe Function SymGetSourceFileFromToken Lib "dbghelp" Alias "SymGetSourceFileFromTokenW" (ByVal hProcess As LongPtr, ByVal Token As LongPtr, ByVal Params As String, ByVal FilePath As String, ByVal Size As Long) As BOOL
+    Public Declare PtrSafe Function SymGetSourceFileFromTokenW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal Token As LongPtr, ByVal Params As LongPtr, ByVal FilePath As LongPtr, ByVal Size As Long) As BOOL
+    Public DeclareWide PtrSafe Function SymGetSourceFileFromTokenByTokenName Lib "dbghelp" Alias "SymGetSourceFileFromTokenByTokenNameW" (ByVal hProcess As LongPtr, ByVal Token As LongPtr, ByVal TokenName As String, ByVal Params As String, ByVal FilePath As String, ByVal Size As Long) As BOOL
+    Public Declare PtrSafe Function SymGetSourceFileFromTokenByTokenNameW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal Token As LongPtr, ByVal TokenName As LongPtr, ByVal Params As LongPtr, ByVal FilePath As LongPtr, ByVal Size As Long) As BOOL
+    Public DeclareWide PtrSafe Function SymGetSourceVarFromToken Lib "dbghelp" Alias "SymGetSourceVarFromTokenW" (ByVal hProcess As LongPtr, ByVal Token As LongPtr, ByVal Params As String, ByVal VarName As String, ByVal Value As String, ByVal Size As Long) As BOOL
+    Public Declare PtrSafe Function SymGetSourceVarFromTokenW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal Token As LongPtr, ByVal Params As LongPtr, ByVal VarName As LongPtr, ByVal Value As LongPtr, ByVal Size As Long) As BOOL
+    Public Delegate Function PENUMSOURCEFILETOKENSCALLBACK (ByVal token As LongPtr, ByVal size As LongPtr) As BOOL
+    Public Declare PtrSafe Function SymEnumSourceFileTokens Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal Base As LongLong, ByVal Callback As LongPtr) As BOOL
      
     Public DeclareWide PtrSafe Function SymInitialize Lib "dbghelp" Alias "SymInitializeW" (ByVal hProcess As LongPtr, ByVal UserSearchPath As String, ByVal fInvadeProcess As BOOL) As BOOL
     Public Declare PtrSafe Function SymInitializeW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal UserSearchPath As LongPtr, ByVal fInvadeProcess As BOOL) As BOOL
@@ -1567,11 +1154,11 @@ End Enum
     #Else
     Public Declare PtrSafe Function SymUnloadModule Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal BaseOfDll As Long) As BOOL
     Public Declare PtrSafe Function SymUnDName Lib "dbghelp" (sym As IMAGEHLP_SYMBOL, ByVal UnDecName As String, ByVal UnDecNameLength As Long) As BOOL
-    Public Declare PtrSafe Function SymRegisterCallback Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal CallbackFunction As LongPtr, ByVal UserContext As LongLong) As BOOL
-    Public Declare PtrSafe Function SymRegisterFunctionEntryCallback Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal CallbackFunction As LongPtr, ByVal UserContext As LongLong) As BOOL
+    Public Declare PtrSafe Function SymRegisterCallback Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal CallbackFunction As LongPtr, ByVal UserContext As LongPtr) As BOOL
+    Public Declare PtrSafe Function SymRegisterFunctionEntryCallback Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal CallbackFunction As LongPtr, ByVal UserContext As LongPtr) As BOOL
     #End If
     Public Declare PtrSafe Function SymUnloadModule64 Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal BaseOfDll As LongLong) As BOOL
-    Public Declare PtrSafe Function SymUnDName64 Lib "dbghelp" (sym As IMAGEHLP_SYMBOL, ByVal UnDecName As String, ByVal UnDecNameLength As Long) As BOOL
+    Public Declare PtrSafe Function SymUnDName64 Lib "dbghelp" (sym As IMAGEHLP_SYMBOL64, ByVal UnDecName As String, ByVal UnDecNameLength As Long) As BOOL
     Public Declare PtrSafe Function SymRegisterCallback64 Lib "dbghelp" Alias "SymRegisterCallbackW64" (ByVal hProcess As LongPtr, ByVal CallbackFunction As LongPtr, ByVal UserContext As LongLong) As BOOL
     Public Declare PtrSafe Function SymRegisterCallbackW64 Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal CallbackFunction As LongPtr, ByVal UserContext As LongLong) As BOOL
     Public Declare PtrSafe Function SymRegisterFunctionEntryCallback64 Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal CallbackFunction As LongPtr, ByVal UserContext As LongLong) As BOOL
@@ -1595,23 +1182,8 @@ End Enum
         data() As Byte
     End Type
 
-    Public Type SYMBOL_INFO
-        SizeOfStruct As Long
-        TypeIndex As Long ' Type Index of symbol
-        Reserved(0 To 1) As LongLong
-        Index As Long
-        Size As Long
-        ModBase As LongLong ' Base Address of module comtaining this symbol
-        Flags As SymbolInfoFlags
-        Value As LongLong ' Value of symbol, ValuePresent should be 1
-        Address As LongLong ' Address of symbol including base address of module
-        Register As Long ' register holding value or pointer to value
-        Scope As Long ' scope of the symbol
-        Tag As Long ' pdb classification
-        NameLen As Long ' Actual length of name
-        MaxNameLen As Long
-        Name(0 To (MAX_SYM_NAME - 1)) As Integer ' Name of symbol
-    End Type
+    'SYMBOL_INFO and SYMBOL_INFO_PACKAGE are aliases of the W types (end of this file).
+    [Description("⚠️ **WARNING:** Buffered array substituted for the 1-character SDK Name array. LenB is invalid; set SizeOfStruct to 88, the SDK sizeof(SYMBOL_INFO), and MaxNameLen to MAX_SYM_NAME.")]
     Public Type SYMBOL_INFOW
         SizeOfStruct As Long
         TypeIndex As Long ' Type Index of symbol
@@ -1630,10 +1202,7 @@ End Enum
         Name(0 To (MAX_SYM_NAME - 1)) As Integer ' Name of symbol
     End Type
     
-    Public Type SYMBOL_INFO_PACKAGE
-        si As SYMBOL_INFOW
-        name(0 To (MAX_SYM_NAME)) As Integer
-    End Type
+    [Description("⚠️ **WARNING:** LenB is invalid, because the Name array in si is expanded; si.Name already holds MAX_SYM_NAME characters.")]
     Public Type SYMBOL_INFO_PACKAGEW
         si As SYMBOL_INFOW
         name(0 To (MAX_SYM_NAME)) As Integer
@@ -1656,18 +1225,14 @@ End Enum
     Public Declare PtrSafe Function SymSetScopeFromAddr Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal Address As LongLong) As BOOL
     Public Declare PtrSafe Function SymSetScopeFromInlineContext Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal Address As LongLong, ByVal InlineContext As Long) As BOOL
     Public Declare PtrSafe Function SymSetScopeFromIndex Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal BaseOfDll As LongLong, ByVal Index As Long) As BOOL
-    ' typedef BOOL
-    ' (CALLBACK *PSYM_ENUMPROCESSES_CALLBACK)(
-        ' _In_ HANDLE hProcess,
-        ' _In_ PVOID UserContext
-        ' );
+    Public Delegate Function PSYM_ENUMPROCESSES_CALLBACK (ByVal hProcess As LongPtr, ByVal UserContext As LongPtr) As BOOL
     Public Declare PtrSafe Function SymEnumProcesses Lib "dbghelp" (ByVal EnumProcessesCallback As LongPtr, ByVal UserContext As LongPtr) As BOOL
     Public DeclareWide PtrSafe Function SymFromAddr Lib "dbghelp" Alias "SymFromAddrW" (ByVal hProcess As LongPtr, ByVal Address As LongLong, Displacement As LongLong, Symbol As SYMBOL_INFO) As BOOL
     Public Declare PtrSafe Function SymFromAddrW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal Address As LongLong, Displacement As LongLong, Symbol As SYMBOL_INFOW) As BOOL
     Public Declare PtrSafe Function SymFromInlineContext Lib "dbghelp" Alias "SymFromInlineContextW" (ByVal hProcess As LongPtr, ByVal Address As LongLong, ByVal InlineContext As Long, Displacement As LongLong, Symbol As SYMBOL_INFO) As BOOL
     Public Declare PtrSafe Function SymFromInlineContextW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal Address As LongLong, ByVal InlineContext As Long, Displacement As LongLong, Symbol As SYMBOL_INFOW) As BOOL
     Public Declare PtrSafe Function SymFromToken Lib "dbghelp" Alias "SymFromTokenW" (ByVal hProcess As LongPtr, ByVal Base As LongLong, ByVal Token As Long, Symbol As SYMBOL_INFO) As BOOL
-    Public Declare PtrSafe Function SymFromTokentW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal Base As LongLong, ByVal Token As Long, Symbol As SYMBOL_INFOW) As BOOL
+    Public Declare PtrSafe Function SymFromTokenW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal Base As LongLong, ByVal Token As Long, Symbol As SYMBOL_INFOW) As BOOL
     Public Declare PtrSafe Function SymNext Lib "dbghelp" Alias "SymNextW" (ByVal hProcess As LongPtr, si As SYMBOL_INFO) As BOOL
     Public Declare PtrSafe Function SymNextW Lib "dbghelp" (ByVal hProcess As LongPtr, siw As SYMBOL_INFOW) As BOOL
     Public Declare PtrSafe Function SymPrev Lib "dbghelp" Alias "SymPrevW" (ByVal hProcess As LongPtr, si As SYMBOL_INFO) As BOOL
@@ -1679,12 +1244,8 @@ End Enum
         SYMENUM_OPTIONS_DEFAULT = &H00000001
         SYMENUM_OPTIONS_INLINE = &H00000002
     End Enum
-    ' typedef BOOL
-    ' (CALLBACK *PSYM_ENUMERATESYMBOLS_CALLBACK)(
-        ' _In_ PSYMBOL_INFO pSymInfo,
-        ' _In_ ULONG SymbolSize,
-        ' _In_opt_ PVOID UserContext
-        ' );
+    Public Delegate Function PSYM_ENUMERATESYMBOLS_CALLBACK (pSymInfo As SYMBOL_INFO, ByVal SymbolSize As Long, ByVal UserContext As LongPtr) As BOOL
+    Public Delegate Function PSYM_ENUMERATESYMBOLS_CALLBACKW (pSymInfo As SYMBOL_INFOW, ByVal SymbolSize As Long, ByVal UserContext As LongPtr) As BOOL
     Public DeclareWide PtrSafe Function SymEnumSymbols Lib "dbghelp" Alias "SymEnumSymbolsW" (ByVal hProcess As LongPtr, ByVal BaseOfDll As LongLong, ByVal Mask As String, ByVal EnumSymbolsCallback As LongPtr, Optional ByVal UserContext As LongPtr) As BOOL
     Public Declare PtrSafe Function SymEnumSymbolsW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal BaseOfDll As LongLong, ByVal Mask As LongPtr, ByVal EnumSymbolsCallback As LongPtr, Optional ByVal UserContext As LongPtr) As BOOL
     Public DeclareWide PtrSafe Function SymEnumSymbolsEx Lib "dbghelp" Alias "SymEnumSymbolsExW" (ByVal hProcess As LongPtr, ByVal BaseOfDll As LongLong, ByVal Mask As String, ByVal EnumSymbolsCallback As LongPtr, ByVal UserContext As LongPtr, ByVal Options As DbgSymEnumOpts) As BOOL
@@ -1699,8 +1260,8 @@ End Enum
         SYMSEARCH_ALLITEMS = &H08  ' search for everything in the pdb, not just normal scoped symbols
     End Enum
     
-    Public DeclareWide PtrSafe Function SymSearch Lib "dbghelp" Alias "SymSearchW" (ByVal hProcess As LongPtr, ByVal BaseOfDll As LongLong, ByVal Index As Long, ByVal SymTag As Long, ByVal Mask As String, ByVal EnumSymbolsCallback As LongPtr, ByVal UserContext As LongPtr, ByVal Options As DbgSymSearchFlags) As BOOL
-    Public Declare PtrSafe Function SymSearchW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal BaseOfDll As LongLong, ByVal Index As Long, ByVal SymTag As Long, ByVal Mask As LongPtr, ByVal EnumSymbolsCallback As LongPtr, ByVal UserContext As LongPtr, ByVal Options As DbgSymSearchFlags) As BOOL
+    Public DeclareWide PtrSafe Function SymSearch Lib "dbghelp" Alias "SymSearchW" (ByVal hProcess As LongPtr, ByVal BaseOfDll As LongLong, ByVal Index As Long, ByVal SymTag As Long, ByVal Mask As String, ByVal Address As LongLong, ByVal EnumSymbolsCallback As LongPtr, ByVal UserContext As LongPtr, ByVal Options As DbgSymSearchFlags) As BOOL
+    Public Declare PtrSafe Function SymSearchW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal BaseOfDll As LongLong, ByVal Index As Long, ByVal SymTag As Long, ByVal Mask As LongPtr, ByVal Address As LongLong, ByVal EnumSymbolsCallback As LongPtr, ByVal UserContext As LongPtr, ByVal Options As DbgSymSearchFlags) As BOOL
     Public DeclareWide PtrSafe Function SymGetScope Lib "dbghelp" Alias "SymGetScopeW" (ByVal hProcess As LongPtr, ByVal BaseOfDll As LongLong, ByVal Index As Long, Symbol As SYMBOL_INFO) As BOOL
     Public Declare PtrSafe Function SymGetScopeW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal BaseOfDll As LongLong, ByVal Index As Long, Symbol As SYMBOL_INFOW) As BOOL
     Public DeclareWide PtrSafe Function SymFromIndex Lib "dbghelp" Alias "SymFromIndexW" (ByVal hProcess As LongPtr, ByVal BaseOfDll As LongLong, ByVal Index As Long, Symbol As SYMBOL_INFO) As BOOL
@@ -1793,7 +1354,7 @@ End Enum
         TypeIds As LongPtr
         TagFilter As LongLong
         NumReqs As Long
-        ReqKinds As IMAGEHLP_SYMBOL_TYPE_INFO
+        ReqKinds As LongPtr 'IMAGEHLP_SYMBOL_TYPE_INFO*
         ReqOffsets As LongPtr
         ReqSizes As LongPtr
         ReqStride As LongPtr
@@ -1812,7 +1373,7 @@ End Enum
     Public DeclareWide PtrSafe Function SymEnumTypesByName Lib "dbghelp" Alias "SymEnumTypesByNameW" (ByVal hProcess As LongPtr, ByVal BaseOfDll As LongLong, ByVal Mask As String, ByVal EnumSymbolsCallback As LongPtr, Optional ByVal UserContext As LongPtr) As BOOL
     Public Declare PtrSafe Function SymEnumTypesByNameW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal BaseOfDll As LongLong, ByVal Mask As LongPtr, ByVal EnumSymbolsCallback As LongPtr, Optional ByVal UserContext As LongPtr) As BOOL
     Public DeclareWide PtrSafe Function SymGetTypeFromName Lib "dbghelp" Alias "SymGetTypeFromNameW" (ByVal hProcess As LongPtr, ByVal BaseOfDll As LongLong, ByVal Name As String, Symbol As SYMBOL_INFO) As BOOL
-    Public Declare PtrSafe Function SymGetTypeFromNameW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal BaseOfDll As LongLong, ByVal Name As LongPtr, Symbol As SYMBOL_INFO) As BOOL
+    Public Declare PtrSafe Function SymGetTypeFromNameW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal BaseOfDll As LongLong, ByVal Name As LongPtr, Symbol As SYMBOL_INFOW) As BOOL
     Public DeclareWide PtrSafe Function SymAddSymbol Lib "dbghelp" Alias "SymAddSymbolW" (ByVal hProcess As LongPtr, ByVal BaseOfDll As LongLong, ByVal Name As String, ByVal Address As LongLong, ByVal Size As Long, ByVal Flags As Long) As BOOL
     Public Declare PtrSafe Function SymAddSymbolW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal BaseOfDll As LongLong, ByVal Name As LongPtr, ByVal Address As LongLong, ByVal Size As Long, ByVal Flags As Long) As BOOL
     Public DeclareWide PtrSafe Function SymDeleteSymbol Lib "dbghelp" Alias "SymDeleteSymbolW" (ByVal hProcess As LongPtr, ByVal BaseOfDll As LongLong, ByVal Name As String, ByVal Address As LongLong, ByVal Flags As Long) As BOOL
@@ -1825,25 +1386,13 @@ End Enum
     Public Declare PtrSafe Function SymSrvIsStoreW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal Path As LongPtr) As BOOL
     Public DeclareWide PtrSafe Function SymSrvDeltaName Lib "dbghelp" Alias "SymSrvDeltaNameW" (ByVal hProcess As LongPtr, ByVal SymPath As String, ByVal Type As String, ByVal File1 As String, ByVal File2 As String) As LongPtr
     Public Declare PtrSafe Function SymSrvDeltaNameW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal SymPath As LongPtr, ByVal Type As LongPtr, ByVal File1 As LongPtr, ByVal File2 As LongPtr) As LongPtr
-    Public DeclareWide PtrSafe Function SymSrvGetSupplement Lib "dbghelp" Alias "SymSrvGetSupplementW" (ByVal hProcess As LongPtr, ByVal SymPath As String, ByVal Type As String, ByVal Node As String, ByVal File As String) As LongPtr
-    Public Declare PtrSafe Function SymSrvGetSupplementW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal SymPath As LongPtr, ByVal Type As LongPtr, ByVal Node As LongPtr, ByVal File As LongPtr) As LongPtr
+    Public DeclareWide PtrSafe Function SymSrvGetSupplement Lib "dbghelp" Alias "SymSrvGetSupplementW" (ByVal hProcess As LongPtr, ByVal SymPath As String, ByVal Node As String, ByVal File As String) As LongPtr
+    Public Declare PtrSafe Function SymSrvGetSupplementW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal SymPath As LongPtr, ByVal Node As LongPtr, ByVal File As LongPtr) As LongPtr
     Public DeclareWide PtrSafe Function SymSrvGetFileIndexes Lib "dbghelp" Alias "SymSrvGetFileIndexesW" (ByVal File As String, Id As UUID, Val1 As Long, Val2 As Long, ByVal Flags As Long) As BOOL
     Public Declare PtrSafe Function SymSrvGetFileIndexesW Lib "dbghelp" (ByVal File As LongPtr, Id As UUID, Val1 As Long, Val2 As Long, ByVal Flags As Long) As BOOL
     Public DeclareWide PtrSafe Function SymSrvGetFileIndexString Lib "dbghelp" Alias "SymSrvGetFileIndexStringW" (ByVal hProcess As LongPtr, ByVal SrvPath As String, ByVal File As String, ByVal Index As String, ByVal Size As LongPtr, ByVal Flags As Long) As BOOL
     Public Declare PtrSafe Function SymSrvGetFileIndexStringW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal SrvPath As LongPtr, ByVal File As LongPtr, ByVal Index As LongPtr, ByVal Size As LongPtr, ByVal Flags As Long) As BOOL
-    'Alias SYMSRV_INDEX_INFO As SYMSRV_INDEX_INFOW
-    Public Type SYMSRV_INDEX_INFO
-        sizeofstruct As Long
-        file(0 To MAX_PATH) As Integer
-        stripped As BOOL
-        timestamp As Long
-        size As Long
-        dbgfile(0 To MAX_PATH) As Integer
-        pdbfile(0 To MAX_PATH) As Integer
-        guid As UUID
-        sig As Long
-        age As Long
-    End Type
+    'SYMSRV_INDEX_INFO is an alias of SYMSRV_INDEX_INFOW (end of this file).
     Public Type SYMSRV_INDEX_INFOW
         sizeofstruct As Long
         file(0 To MAX_PATH) As Integer
@@ -1857,7 +1406,7 @@ End Enum
         age As Long
     End Type
     
-    Public DeclareWide PtrSafe Function SymSrvGetFileIndexInfo Lib "dbghelp" (ByVal File As String, Info As SYMSRV_INDEX_INFO, ByVal Flags As Long) As BOOL
+    Public DeclareWide PtrSafe Function SymSrvGetFileIndexInfo Lib "dbghelp" Alias "SymSrvGetFileIndexInfoW" (ByVal File As String, Info As SYMSRV_INDEX_INFO, ByVal Flags As Long) As BOOL
     Public Declare PtrSafe Function SymSrvGetFileIndexInfoW Lib "dbghelp" (ByVal File As LongPtr, Info As SYMSRV_INDEX_INFOW, ByVal Flags As Long) As BOOL
     Public DeclareWide PtrSafe Function SymSrvStoreSupplement Lib "dbghelp" Alias "SymSrvStoreSupplementW" (ByVal hProcess As LongPtr, ByVal SrvPath As String, ByVal Node As String, ByVal File As String, ByVal Flags As DbgSymStoreOptions) As LongPtr
     Public Declare PtrSafe Function SymSrvStoreSupplementW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal SrvPath As LongPtr, ByVal Node As LongPtr, ByVal File As LongPtr, ByVal Flags As DbgSymStoreOptions) As LongPtr
@@ -1872,28 +1421,25 @@ End Enum
         sfMax
     End Enum
     
-    Public DeclareWide PtrSafe Function SymGetSymbolFile Lib "dbghelp" Alias "SymGetSymbolFileW" (ByVal hProcess As LongPtr, ByVal SymPath As String, ByVal ImageFile As String, ByVal Type As IMAGEHLP_SF_TYPE, ByVal SymbolFile As String, ByVal cSymbolFile As LongPtr, ByVal DbgFile As String, ByVal cDbgFile As Long) As BOOL
-    Public Declare PtrSafe Function SymGetSymbolFileW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal SymPath As LongPtr, ByVal ImageFile As LongPtr, ByVal Type As IMAGEHLP_SF_TYPE, ByVal SymbolFile As LongPtr, ByVal cSymbolFile As LongPtr, ByVal DbgFile As LongPtr, ByVal cDbgFile As Long) As BOOL
+    Public DeclareWide PtrSafe Function SymGetSymbolFile Lib "dbghelp" Alias "SymGetSymbolFileW" (ByVal hProcess As LongPtr, ByVal SymPath As String, ByVal ImageFile As String, ByVal Type As IMAGEHLP_SF_TYPE, ByVal SymbolFile As String, ByVal cSymbolFile As LongPtr, ByVal DbgFile As String, ByVal cDbgFile As LongPtr) As BOOL
+    Public Declare PtrSafe Function SymGetSymbolFileW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal SymPath As LongPtr, ByVal ImageFile As LongPtr, ByVal Type As IMAGEHLP_SF_TYPE, ByVal SymbolFile As LongPtr, ByVal cSymbolFile As LongPtr, ByVal DbgFile As LongPtr, ByVal cDbgFile As LongPtr) As BOOL
        
-    ' typedef BOOL (WINAPI *PDBGHELP_CREATE_USER_DUMP_CALLBACK)(
-    ' _In_ DWORD DataType,
-    ' _In_ PVOID* Data,
-    ' _Out_ LPDWORD DataLength,
-    ' _In_opt_ PVOID UserData
-    ' );
+    Public Delegate Function PDBGHELP_CREATE_USER_DUMP_CALLBACK (ByVal DataType As Long, Data As LongPtr, DataLength As Long, ByVal UserData As LongPtr) As BOOL
     [Description("NOTE: This function does not redirect to Unicode.")]
     Public Declare PtrSafe Function DbgHelpCreateUserDump Lib "dbghelp" (ByVal FileName As String, ByVal Callback As LongPtr, Optional ByVal UserData As LongPtr) As BOOL
     Public Declare PtrSafe Function DbgHelpCreateUserDumpW Lib "dbghelp" (ByVal FileName As LongPtr, ByVal Callback As LongPtr, Optional ByVal UserData As LongPtr) As BOOL
         
     #If Win64 Then
-    Public Declare PtrSafe Function SymGetSymFromAddr Lib "dbghelp" Alias "SymGetSymFromAddr64" (ByVal hProcess As LongPtr, ByVal dwAddr As Long, pdwDisplacement As Long, Symbol As IMAGEHLP_SYMBOL64) As BOOL
+    Public Declare PtrSafe Function SymGetSymFromAddr Lib "dbghelp" Alias "SymGetSymFromAddr64" (ByVal hProcess As LongPtr, ByVal qwAddr As LongLong, pdwDisplacement As LongLong, Symbol As IMAGEHLP_SYMBOL64) As BOOL
     Public Declare PtrSafe Function SymGetSymFromName Lib "dbghelp" Alias "SymGetSymFromName64" (ByVal hProcess As LongPtr, ByVal Name As String, Symbol As IMAGEHLP_SYMBOL64) As BOOL
     #Else
     Public Declare PtrSafe Function SymGetSymFromAddr Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal dwAddr As Long, pdwDisplacement As Long, Symbol As IMAGEHLP_SYMBOL) As BOOL
     Public Declare PtrSafe Function SymGetSymFromName Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal Name As String, Symbol As IMAGEHLP_SYMBOL) As BOOL
     #End If
-    Public Declare PtrSafe Function SymGetSymFromAddr64 Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal dwAddr As Long, pdwDisplacement As Long, Symbol As IMAGEHLP_SYMBOL64) As BOOL
+    Public Declare PtrSafe Function SymGetSymFromAddr64 Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal qwAddr As LongLong, pdwDisplacement As LongLong, Symbol As IMAGEHLP_SYMBOL64) As BOOL
     Public Declare PtrSafe Function SymGetSymFromName64 Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal Name As String, Symbol As IMAGEHLP_SYMBOL64) As BOOL
+    
+    Public Const EXT_OUTPUT_VER = 1
     
     Public Type SYMSRV_EXTENDED_OUTPUT_DATA
         sizeOfStruct As Long ' size of the structure
@@ -1901,40 +1447,41 @@ End Enum
         filePtrMsg(0 To MAX_PATH) As Integer ' File ptr message data buffer
     End Type
     
-    ' typedef BOOL (WINAPI *PSYMBOLSERVERPROC)(PCSTR, PCSTR, PVOID, DWORD, DWORD, PSTR);
-    ' typedef BOOL (WINAPI *PSYMBOLSERVERPROCA)(PCSTR, PCSTR, PVOID, DWORD, DWORD, PSTR);
-    ' typedef BOOL (WINAPI *PSYMBOLSERVERPROCW)(PCWSTR, PCWSTR, PVOID, DWORD, DWORD, PWSTR);
-    ' typedef BOOL (WINAPI *PSYMBOLSERVERBYINDEXPROC)(PCSTR, PCSTR, PCSTR, PSTR);
-    ' typedef BOOL (WINAPI *PSYMBOLSERVERBYINDEXPROCA)(PCSTR, PCSTR, PCSTR, PSTR);
-    ' typedef BOOL (WINAPI *PSYMBOLSERVERBYINDEXPROCW)(PCWSTR, PCWSTR, PCWSTR, PWSTR);
-    ' typedef BOOL (WINAPI *PSYMBOLSERVEROPENPROC)(VOID);
-    ' typedef BOOL (WINAPI *PSYMBOLSERVERCLOSEPROC)(VOID);
-    ' typedef BOOL (WINAPI *PSYMBOLSERVERSETOPTIONSPROC)(UINT_PTR, ULONG64);
-    ' typedef BOOL (WINAPI *PSYMBOLSERVERSETOPTIONSWPROC)(UINT_PTR, ULONG64);
-    ' typedef BOOL (CALLBACK WINAPI *PSYMBOLSERVERCALLBACKPROC)(UINT_PTR action, ULONG64 data, ULONG64 context);
-    ' typedef UINT_PTR (WINAPI *PSYMBOLSERVERGETOPTIONSPROC)();
-    ' typedef BOOL (WINAPI *PSYMBOLSERVERPINGPROC)(PCSTR);
-    ' typedef BOOL (WINAPI *PSYMBOLSERVERPINGPROCA)(PCSTR);
-    ' typedef BOOL (WINAPI *PSYMBOLSERVERPINGPROCW)(PCWSTR);
-    ' typedef BOOL (WINAPI *PSYMBOLSERVERGETVERSION)(LPAPI_VERSION);
-    ' typedef BOOL (WINAPI *PSYMBOLSERVERDELTANAME)(PCSTR, PVOID, DWORD, DWORD, PVOID, DWORD, DWORD, PSTR, size_t);
-    ' typedef BOOL (WINAPI *PSYMBOLSERVERDELTANAMEW)(PCWSTR, PVOID, DWORD, DWORD, PVOID, DWORD, DWORD, PWSTR, size_t);
-    ' typedef BOOL (WINAPI *PSYMBOLSERVERGETSUPPLEMENT)(PCSTR, PCSTR, PCSTR, PSTR, size_t);
-    ' typedef BOOL (WINAPI *PSYMBOLSERVERGETSUPPLEMENTW)(PCWSTR, PCWSTR, PCWSTR, PWSTR, size_t);
-    ' typedef BOOL (WINAPI *PSYMBOLSERVERSTORESUPPLEMENT)(PCSTR, PCSTR, PCSTR, PSTR, size_t, DWORD);
-    ' typedef BOOL (WINAPI *PSYMBOLSERVERSTORESUPPLEMENTW)(PCWSTR, PCWSTR, PCWSTR, PWSTR, size_t, DWORD);
-    ' typedef BOOL (WINAPI *PSYMBOLSERVERGETINDEXSTRING)(PVOID, DWORD, DWORD, PSTR, size_t);
-    ' typedef BOOL (WINAPI *PSYMBOLSERVERGETINDEXSTRINGW)(PVOID, DWORD, DWORD, PWSTR, size_t);
-    ' typedef BOOL (WINAPI *PSYMBOLSERVERSTOREFILE)(PCSTR, PCSTR, PVOID, DWORD, DWORD, PSTR, size_t, DWORD);
-    ' typedef BOOL (WINAPI *PSYMBOLSERVERSTOREFILEW)(PCWSTR, PCWSTR, PVOID, DWORD, DWORD, PWSTR, size_t, DWORD);
-    ' typedef BOOL (WINAPI *PSYMBOLSERVERISSTORE)(PCSTR);
-    ' typedef BOOL (WINAPI *PSYMBOLSERVERISSTOREW)(PCWSTR);
-    ' typedef DWORD (WINAPI *PSYMBOLSERVERVERSION)();
-    ' typedef BOOL (CALLBACK WINAPI *PSYMBOLSERVERMESSAGEPROC)(UINT_PTR action, ULONG64 data, ULONG64 context);
-    ' typedef BOOL (WINAPI *PSYMBOLSERVERWEXPROC)(PCWSTR, PCWSTR, PVOID, DWORD, DWORD, PWSTR, PSYMSRV_EXTENDED_OUTPUT_DATA);
-    ' typedef BOOL (WINAPI *PSYMBOLSERVERPINGPROCWEX)(PCWSTR);
-    ' typedef BOOL (WINAPI *PSYMBOLSERVERGETOPTIONDATAPROC)(UINT_PTR, PULONG64);
-    ' typedef BOOL (WINAPI *PSYMBOLSERVERSETHTTPAUTHHEADER)(_In_ PCWSTR pszAuthHeader);
+    'Symbol server (symsrv.dll) entry points. The SDK leaves most parameters unnamed, so they're named p1, p2 and so on.
+    Public Delegate Function PSYMBOLSERVERPROC (ByVal p1 As LongPtr, ByVal p2 As LongPtr, ByVal p3 As LongPtr, ByVal p4 As Long, ByVal p5 As Long, ByVal p6 As LongPtr) As BOOL
+    Public Delegate Function PSYMBOLSERVERPROCA (ByVal p1 As LongPtr, ByVal p2 As LongPtr, ByVal p3 As LongPtr, ByVal p4 As Long, ByVal p5 As Long, ByVal p6 As LongPtr) As BOOL
+    Public Delegate Function PSYMBOLSERVERPROCW (ByVal p1 As LongPtr, ByVal p2 As LongPtr, ByVal p3 As LongPtr, ByVal p4 As Long, ByVal p5 As Long, ByVal p6 As LongPtr) As BOOL
+    Public Delegate Function PSYMBOLSERVERBYINDEXPROC (ByVal p1 As LongPtr, ByVal p2 As LongPtr, ByVal p3 As LongPtr, ByVal p4 As LongPtr) As BOOL
+    Public Delegate Function PSYMBOLSERVERBYINDEXPROCA (ByVal p1 As LongPtr, ByVal p2 As LongPtr, ByVal p3 As LongPtr, ByVal p4 As LongPtr) As BOOL
+    Public Delegate Function PSYMBOLSERVERBYINDEXPROCW (ByVal p1 As LongPtr, ByVal p2 As LongPtr, ByVal p3 As LongPtr, ByVal p4 As LongPtr) As BOOL
+    Public Delegate Function PSYMBOLSERVEROPENPROC () As BOOL
+    Public Delegate Function PSYMBOLSERVERCLOSEPROC () As BOOL
+    Public Delegate Function PSYMBOLSERVERSETOPTIONSPROC (ByVal p1 As LongPtr, ByVal p2 As LongLong) As BOOL
+    Public Delegate Function PSYMBOLSERVERSETOPTIONSWPROC (ByVal p1 As LongPtr, ByVal p2 As LongLong) As BOOL
+    Public Delegate Function PSYMBOLSERVERCALLBACKPROC (ByVal action As LongPtr, ByVal data As LongLong, ByVal context As LongLong) As BOOL
+    Public Delegate Function PSYMBOLSERVERGETOPTIONSPROC () As LongPtr
+    Public Delegate Function PSYMBOLSERVERPINGPROC (ByVal p1 As LongPtr) As BOOL
+    Public Delegate Function PSYMBOLSERVERPINGPROCA (ByVal p1 As LongPtr) As BOOL
+    Public Delegate Function PSYMBOLSERVERPINGPROCW (ByVal p1 As LongPtr) As BOOL
+    Public Delegate Function PSYMBOLSERVERGETVERSION (p1 As API_VERSION) As BOOL
+    Public Delegate Function PSYMBOLSERVERDELTANAME (ByVal p1 As LongPtr, ByVal p2 As LongPtr, ByVal p3 As Long, ByVal p4 As Long, ByVal p5 As LongPtr, ByVal p6 As Long, ByVal p7 As Long, ByVal p8 As LongPtr, ByVal p9 As LongPtr) As BOOL
+    Public Delegate Function PSYMBOLSERVERDELTANAMEW (ByVal p1 As LongPtr, ByVal p2 As LongPtr, ByVal p3 As Long, ByVal p4 As Long, ByVal p5 As LongPtr, ByVal p6 As Long, ByVal p7 As Long, ByVal p8 As LongPtr, ByVal p9 As LongPtr) As BOOL
+    Public Delegate Function PSYMBOLSERVERGETSUPPLEMENT (ByVal p1 As LongPtr, ByVal p2 As LongPtr, ByVal p3 As LongPtr, ByVal p4 As LongPtr, ByVal p5 As LongPtr) As BOOL
+    Public Delegate Function PSYMBOLSERVERGETSUPPLEMENTW (ByVal p1 As LongPtr, ByVal p2 As LongPtr, ByVal p3 As LongPtr, ByVal p4 As LongPtr, ByVal p5 As LongPtr) As BOOL
+    Public Delegate Function PSYMBOLSERVERSTORESUPPLEMENT (ByVal p1 As LongPtr, ByVal p2 As LongPtr, ByVal p3 As LongPtr, ByVal p4 As LongPtr, ByVal p5 As LongPtr, ByVal p6 As Long) As BOOL
+    Public Delegate Function PSYMBOLSERVERSTORESUPPLEMENTW (ByVal p1 As LongPtr, ByVal p2 As LongPtr, ByVal p3 As LongPtr, ByVal p4 As LongPtr, ByVal p5 As LongPtr, ByVal p6 As Long) As BOOL
+    Public Delegate Function PSYMBOLSERVERGETINDEXSTRING (ByVal p1 As LongPtr, ByVal p2 As Long, ByVal p3 As Long, ByVal p4 As LongPtr, ByVal p5 As LongPtr) As BOOL
+    Public Delegate Function PSYMBOLSERVERGETINDEXSTRINGW (ByVal p1 As LongPtr, ByVal p2 As Long, ByVal p3 As Long, ByVal p4 As LongPtr, ByVal p5 As LongPtr) As BOOL
+    Public Delegate Function PSYMBOLSERVERSTOREFILE (ByVal p1 As LongPtr, ByVal p2 As LongPtr, ByVal p3 As LongPtr, ByVal p4 As Long, ByVal p5 As Long, ByVal p6 As LongPtr, ByVal p7 As LongPtr, ByVal p8 As Long) As BOOL
+    Public Delegate Function PSYMBOLSERVERSTOREFILEW (ByVal p1 As LongPtr, ByVal p2 As LongPtr, ByVal p3 As LongPtr, ByVal p4 As Long, ByVal p5 As Long, ByVal p6 As LongPtr, ByVal p7 As LongPtr, ByVal p8 As Long) As BOOL
+    Public Delegate Function PSYMBOLSERVERISSTORE (ByVal p1 As LongPtr) As BOOL
+    Public Delegate Function PSYMBOLSERVERISSTOREW (ByVal p1 As LongPtr) As BOOL
+    Public Delegate Function PSYMBOLSERVERVERSION () As Long
+    Public Delegate Function PSYMBOLSERVERMESSAGEPROC (ByVal action As LongPtr, ByVal data As LongLong, ByVal context As LongLong) As BOOL
+    Public Delegate Function PSYMBOLSERVERWEXPROC (ByVal p1 As LongPtr, ByVal p2 As LongPtr, ByVal p3 As LongPtr, ByVal p4 As Long, ByVal p5 As Long, ByVal p6 As LongPtr, p7 As SYMSRV_EXTENDED_OUTPUT_DATA) As BOOL
+    Public Delegate Function PSYMBOLSERVERPINGPROCWEX (ByVal p1 As LongPtr) As BOOL
+    Public Delegate Function PSYMBOLSERVERGETOPTIONDATAPROC (ByVal p1 As LongPtr, p2 As LongLong) As BOOL
+    Public Delegate Function PSYMBOLSERVERSETHTTPAUTHHEADER (ByVal pszAuthHeader As LongPtr) As BOOL
     
     Public Const SYMSRV_VERSION = 2
     Public Enum DbgSymSrvFlags
@@ -1981,9 +1528,11 @@ End Enum
         SSRVURI_HTTP_NORMAL = &H01
         SSRVURI_HTTP_COMPRESSED = &H02
         SSRVURI_HTTP_FILEPTR = &H04
+        SSRVURI_HTTP_MSFZ0 = &H08 ' HTTP requests include MSFZ0 header.
         SSRVURI_UNC_NORMAL = &H10
         SSRVURI_UNC_COMPRESSED = &H20
         SSRVURI_UNC_FILEPTR = &H40
+        SSRVURI_UNC_MSFZ0 = &H80 ' MSFZ0 files are nested in a "msfz0" folder.
         SSRVURI_HTTP_MASK = &H0F
         SSRVURI_UNC_MASK = &HF0
         SSRVURI_ALL = &HFF
@@ -2002,6 +1551,7 @@ End Enum
         SSRVACTION_HTTPSTATUS = 6
         SSRVACTION_XMLOUTPUT = 7
         SSRVACTION_CHECKSUMSTATUS = 8
+        SSRVACTION_QUERY_IF_DOWNLOAD_DISALLOWED = 9
     End Enum
     
     Public Enum DbgSymStoreOptions
@@ -2015,7 +1565,7 @@ End Enum
     End Enum
     
     Public Declare PtrSafe Function FindFileInPath Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal SearchPath As LongPtr, ByVal FileName As LongPtr, ByVal id As LongPtr, ByVal two As Long, ByVal three As Long, ByVal flags As DbgSymSrvFlags, ByVal FilePath As String) As BOOL
-    Public Declare PtrSafe Function FindFileInSearchPath Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal SearchPath As LongPtr, ByVal FileName As LongPtr, ByVal one As Long, ByVal two As Long, ByVal three As Long, ByVal flags As DbgSymSrvFlags, ByVal FilePath As String) As BOOL
+    Public Declare PtrSafe Function FindFileInSearchPath Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal SearchPath As LongPtr, ByVal FileName As LongPtr, ByVal one As Long, ByVal two As Long, ByVal three As Long, ByVal FilePath As String) As BOOL
     Public Declare PtrSafe Function SymEnumSym Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal BaseOfDll As LongLong, ByVal EnumSymbolsCallback As LongPtr, Optional ByVal UserContext As LongPtr) As BOOL
     
     #If Win64 Then
@@ -2027,9 +1577,9 @@ End Enum
     Public Declare PtrSafe Function SymGetSymPrev Lib "dbghelp" Alias "SymGetSymPrev64" (ByVal hProcess As LongPtr, Symbol As IMAGEHLP_SYMBOL64) As BOOL
     Public Declare PtrSafe Function SymGetSymPrevW Lib "dbghelp" Alias "SymGetSymPrevW64" (ByVal hProcess As LongPtr, Symbol As IMAGEHLP_SYMBOLW64) As BOOL
     #Else
-    Public Declare PtrSafe Function SymEnumerateSymbols Lib "dbghelp" Alias "SymEnumerateSymbolsW" (ByVal hProcess As LongPtr, ByVal BaseOfDll As LongLong, ByVal EnumSymbolsCallback As LongPtr, Optional ByVal UserContext As LongPtr) As BOOL
-    Public Declare PtrSafe Function SymEnumerateSymbolsW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal BaseOfDll As LongLong, ByVal EnumSymbolsCallback As LongPtr, Optional ByVal UserContext As LongPtr) As BOOL
-    Public Declare PtrSafe Function SymLoadModule Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal hFile As LongPtr, ByVal ImageName As String, ByVal ModuleName As String, ByVal BaseOfDll As LongLong, ByVal SizeOfDll As Long) As LongLong
+    Public Declare PtrSafe Function SymEnumerateSymbols Lib "dbghelp" Alias "SymEnumerateSymbolsW" (ByVal hProcess As LongPtr, ByVal BaseOfDll As Long, ByVal EnumSymbolsCallback As LongPtr, Optional ByVal UserContext As LongPtr) As BOOL
+    Public Declare PtrSafe Function SymEnumerateSymbolsW Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal BaseOfDll As Long, ByVal EnumSymbolsCallback As LongPtr, Optional ByVal UserContext As LongPtr) As BOOL
+    Public Declare PtrSafe Function SymLoadModule Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal hFile As LongPtr, ByVal ImageName As String, ByVal ModuleName As String, ByVal BaseOfDll As Long, ByVal SizeOfDll As Long) As Long
     Public Declare PtrSafe Function SymGetSymNext Lib "dbghelp" (ByVal hProcess As LongPtr, Symbol As IMAGEHLP_SYMBOL) As BOOL
     Public Declare PtrSafe Function SymGetSymNextW Lib "dbghelp" (ByVal hProcess As LongPtr, Symbol As IMAGEHLP_SYMBOLW) As BOOL
     Public Declare PtrSafe Function SymGetSymPrev Lib "dbghelp" (ByVal hProcess As LongPtr, Symbol As IMAGEHLP_SYMBOL) As BOOL
@@ -2037,13 +1587,14 @@ End Enum
     #End If
     Public Declare PtrSafe Function SymEnumerateSymbols64 Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal BaseOfDll As LongLong, ByVal EnumSymbolsCallback As LongPtr, Optional ByVal UserContext As LongPtr) As BOOL
     Public Declare PtrSafe Function SymEnumerateSymbolsW64 Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal BaseOfDll As LongLong, ByVal EnumSymbolsCallback As LongPtr, Optional ByVal UserContext As LongPtr) As BOOL
+    Public Declare PtrSafe Function SymLoadModule64 Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal hFile As LongPtr, ByVal ImageName As String, ByVal ModuleName As String, ByVal BaseOfDll As LongLong, ByVal SizeOfDll As Long) As LongLong
     Public Declare PtrSafe Function SymGetSymNext64 Lib "dbghelp" (ByVal hProcess As LongPtr, Symbol As IMAGEHLP_SYMBOL64) As BOOL
     Public Declare PtrSafe Function SymGetSymNextW64 Lib "dbghelp" (ByVal hProcess As LongPtr, Symbol As IMAGEHLP_SYMBOLW64) As BOOL
     Public Declare PtrSafe Function SymGetSymPrev64 Lib "dbghelp" (ByVal hProcess As LongPtr, Symbol As IMAGEHLP_SYMBOL64) As BOOL
     Public Declare PtrSafe Function SymGetSymPrevW64 Lib "dbghelp" (ByVal hProcess As LongPtr, Symbol As IMAGEHLP_SYMBOLW64) As BOOL
               
     ' //  This type indicates the call back function type
-    ' typedef ULONG (__stdcall *LPCALL_BACK_USER_INTERRUPT_ROUTINE )(VOID);
+    Public Delegate Function LPCALL_BACK_USER_INTERRUPT_ROUTINE () As Long
     
     Public Type DBGHELP_DATA_REPORT_STRUCT
         pBinPathNonExist As LongPtr
@@ -2053,7 +1604,7 @@ End Enum
     Public Declare PtrSafe Sub SetCheckUserInterruptShared Lib "dbghelp" (ByVal lpStartAddress As LongPtr)
     Public Declare PtrSafe Function GetCheckUserInterruptShared Lib "dbghelp" () As LongPtr
     Public Declare PtrSafe Function GetSymLoadError Lib "dbghelp" () As Long
-    Public Declare PtrSafe Function SetSymLoadError Lib "dbghelp" (ByVal error As Long) As Long
+    Public Declare PtrSafe Sub SetSymLoadError Lib "dbghelp" (ByVal error As Long)
     Public Declare PtrSafe Function ReportSymbolLoadSummary Lib "dbghelp" (ByVal hProcess As LongPtr, ByVal pLoadModule As LongPtr, pSymbolData As DBGHELP_DATA_REPORT_STRUCT) As BOOL
     Public Declare PtrSafe Sub RemoveInvalidModuleList Lib "dbghelp" (ByVal hProcess As LongPtr)
     
@@ -2094,14 +1645,15 @@ End Enum
         IMAGEHLP_RMAP_MAPPED_FLAT = &H00000001
         IMAGEHLP_RMAP_BIG_ENDIAN = &H00000002
         IMAGEHLP_RMAP_IGNORE_MISCOMPARE = &H00000004
+        IMAGEHLP_RMAP_NOBASERELOCATIONS = &H08000000
         IMAGEHLP_RMAP_FIXUP_ARM64X = &H10000000
         IMAGEHLP_RMAP_LOAD_RW_DATA_SECTIONS = &H20000000
         IMAGEHLP_RMAP_OMIT_SHARED_RW_DATA_SECTIONS = &H40000000
         IMAGEHLP_RMAP_FIXUP_IMAGEBASE = &H80000000
     End Enum
     
-    Public Declare PtrSafe Function RangeMapAddPeImageSections Lib "dbghelp" (ByVal RmapHandle As LongPtr, ByVal ImageName As LongPtr, MappedImage As Any, ByVal MappingBytes As Long, ByVal ImageBase As LongLong, ByVal UserTag As Long, ByVal MappingFlags As DbgRangeMapFlags) As BOOL
-    Public Declare PtrSafe Function RangeMapRemove Lib "dbghelp" (ByVal RmapHandle As LongPtr, ByVal UserTag As Long) As BOOL
+    Public Declare PtrSafe Function RangeMapAddPeImageSections Lib "dbghelp" (ByVal RmapHandle As LongPtr, ByVal ImageName As LongPtr, MappedImage As Any, ByVal MappingBytes As Long, ByVal ImageBase As LongLong, ByVal UserTag As LongLong, ByVal MappingFlags As DbgRangeMapFlags) As BOOL
+    Public Declare PtrSafe Function RangeMapRemove Lib "dbghelp" (ByVal RmapHandle As LongPtr, ByVal UserTag As LongLong) As BOOL
     Public Declare PtrSafe Function RangeMapRead Lib "dbghelp" (ByVal RmapHandle As LongPtr, ByVal Offset As LongLong, Buffer As Any, ByVal RequestBytes As Long, ByVal Flags As Long, Optional DoneBytes As Long) As BOOL
     Public Declare PtrSafe Function RangeMapWrite Lib "dbghelp" (ByVal RmapHandle As LongPtr, ByVal Offset As LongLong, Buffer As Any, ByVal RequestBytes As Long, ByVal Flags As Long, Optional DoneBytes As Long) As BOOL
     
@@ -2150,6 +1702,7 @@ End Enum
         Location As MINIDUMP_LOCATION_DESCRIPTOR
     End Type
     
+    [Description("⚠️ **WARNING:** Buffer(0 To 0) stands in for the zero-length SDK array, so LenB includes one element; the SDK sizeof(MINIDUMP_STRING) is 4.")]
     [PackingAlignment(4)]
     Public Type MINIDUMP_STRING
         Length As Long ' Length in bytes of the string
@@ -2182,6 +1735,8 @@ End Enum
         ProcessVmCountersStream = 22
         IptTraceStream = 23
         ThreadNamesStream = 24
+        CompressedMemoryStream = 25
+        CompressedMemoryStreamSQL = &H7000
         ceStreamNull = &H8000&
         ceStreamSystemInfo = &H8001&
         ceStreamException = &H8002&
@@ -2348,6 +1903,7 @@ End Enum
         ThreadContext As MINIDUMP_LOCATION_DESCRIPTOR
     End Type
     
+    [Description("⚠️ **WARNING:** Threads(0 To 0) stands in for the zero-length SDK array, so LenB includes one element; the SDK sizeof(MINIDUMP_THREAD_LIST) is 4.")]
     [PackingAlignment(4)]
     Public Type MINIDUMP_THREAD_LIST
         NumberOfThreads As Long
@@ -2366,6 +1922,7 @@ End Enum
         BackingStore As MINIDUMP_MEMORY_DESCRIPTOR
     End Type
     
+    [Description("⚠️ **WARNING:** Threads(0 To 0) stands in for the zero-length SDK array, so LenB includes one element; the SDK sizeof(MINIDUMP_THREAD_EX_LIST) is 4.")]
     [PackingAlignment(4)]
     Public Type MINIDUMP_THREAD_EX_LIST
         NumberOfThreads As Long
@@ -2405,18 +1962,21 @@ End Enum
         Reserved1 As LongLong ' Reserved for future use.
     End Type
     
+    [Description("⚠️ **WARNING:** Modules(0 To 0) stands in for the zero-length SDK array, so LenB includes one element; the SDK sizeof(MINIDUMP_MODULE_LIST) is 4.")]
     [PackingAlignment(4)]
     Public Type MINIDUMP_MODULE_LIST
         NumberOfModules As Long
         Modules(0 To 0) As MINIDUMP_MODULE
     End Type
     
+    [Description("⚠️ **WARNING:** MemoryRanges(0 To 0) stands in for the zero-length SDK array, so LenB includes one element; the SDK sizeof(MINIDUMP_MEMORY_LIST) is 4.")]
     [PackingAlignment(4)]
     Public Type MINIDUMP_MEMORY_LIST
         NumberOfMemoryRanges As Long
         MemoryRanges(0 To 0) As MINIDUMP_MEMORY_DESCRIPTOR
     End Type
     
+    [Description("⚠️ **WARNING:** MemoryRanges(0 To 0) stands in for the zero-length SDK array, so LenB includes one element; the SDK sizeof(MINIDUMP_MEMORY64_LIST) is 16.")]
     [PackingAlignment(4)]
     Public Type MINIDUMP_MEMORY64_LIST
         NumberOfMemoryRanges As LongLong
@@ -2428,6 +1988,14 @@ End Enum
     Public Type MINIDUMP_EXCEPTION_INFORMATION
         ThreadId As Long
         ExceptionPointers As LongPtr 'PEXCEPTION_POINTERS
+        ClientPointers As BOOL
+    End Type
+    
+    [PackingAlignment(4)]
+    Public Type MINIDUMP_EXCEPTION_INFORMATION64
+        ThreadId As Long
+        ExceptionRecord As LongLong 'ULONG64
+        ContextRecord As LongLong 'ULONG64
         ClientPointers As BOOL
     End Type
     
@@ -2668,6 +2236,7 @@ End Enum
         RvaOfThreadName As LongLong
     End Type
     
+    [Description("⚠️ **WARNING:** ThreadNames(0 To 0) stands in for the zero-length SDK array, so LenB includes one element; the SDK sizeof(MINIDUMP_THREAD_NAME_LIST) is 4.")]
     [PackingAlignment(4)]
     Public Type MINIDUMP_THREAD_NAME_LIST
         NumberOfThreadNames As Long
@@ -3043,6 +2612,8 @@ End Enum
         VmQueryCallback
         VmPreReadCallback
         VmPostReadCallback
+        CompressedMemoryStreamStartCallback
+        CompressedMemoryStreamFinishCallback
     End Enum
     
     [PackingAlignment(4)]
@@ -3052,10 +2623,18 @@ End Enum
         '#if defined(_ARM64_)
         '    ULONG Pad;
         '#endif
+        #If Win64 Then
+            'CONTEXT->M128A is DECLSPEC_ALIGN(16) on x64
+            ____pad As Long
+        #End If
         Context As CONTEXT
         SizeOfContext As Long
         StackBase As LongLong
         StackEnd As LongLong
+        #If Win64 Then
+            'CONTEXT->M128A is DECLSPEC_ALIGN(16) on x64
+            ____pad2(2) As Long
+        #End If
     End Type
     
     [PackingAlignment(4)]
@@ -3164,6 +2743,21 @@ End Enum
     End Type
     
     [PackingAlignment(4)]
+    Public Type MINIDUMP_COMPRESSED_MEMORY_STREAM_START_CALLBACK
+        MaxParallelism As Long
+        MaxTransferSize As Long
+        NumaNodeInfoArray As LongPtr 'PNUMA_NODE_RELATIONSHIP
+        NumaNodeInfoArraySize As Long
+        Reserved As Long
+    End Type
+    
+    [PackingAlignment(4)]
+    Public Type MINIDUMP_COMPRESSED_MEMORY_STREAM_FINISH_CALLBACK
+        CompressedStreamSize As LongLong
+        StreamCompressionRate As Long
+    End Type
+    
+    [PackingAlignment(4)]
     Public Type MINIDUMP_CALLBACK_INPUT
         ProcessId As Long
         ProcessHandle As LongPtr
@@ -3249,7 +2843,10 @@ End Enum
         MiniDumpWithIptTrace = &H00400000
         MiniDumpScanInaccessiblePartialPages = &H00800000
         MiniDumpFilterWriteCombinedMemory = &H01000000
-        MiniDumpValidTypeFlags = &H01ffffff
+        MiniDumpWithMemoryCompressed = &H04000000
+        MiniDumpValidTypeFlags = &H05ffffff
+        MiniDumpNoIgnoreInaccessibleMemory = &H02000000
+        MiniDumpValidTypeFlagsEx = &H07ffffff
     End Enum
     
     Public Enum MINIDUMP_SECONDARY_FLAGS
@@ -3990,6 +3587,40 @@ Public Enum CV_CPU_TYPE_e
 End Enum
         
 End Module
+
+'dbghelp.h name mapping. As in C, each alias is the same type as its target, so any of the names
+'can be passed wherever another one is expected. Each alias points straight at the final type.
+'DBGHELP_TRANSLATE_TCHAR: the neutral names are the W types
+Public Alias IMAGEHLP_LINE64 As IMAGEHLP_LINEW64
+Public Alias IMAGEHLP_MODULE64 As IMAGEHLP_MODULEW64
+Public Alias IMAGEHLP_DEFERRED_SYMBOL_LOAD64 As IMAGEHLP_DEFERRED_SYMBOL_LOADW64
+Public Alias SYMBOL_INFO As SYMBOL_INFOW
+Public Alias SYMBOL_INFO_PACKAGE As SYMBOL_INFO_PACKAGEW
+Public Alias SRCCODEINFO As SRCCODEINFOW
+Public Alias SOURCEFILE As SOURCEFILEW
+Public Alias IMAGEHLP_CBA_EVENT As IMAGEHLP_CBA_EVENTW
+Public Alias SYMSRV_INDEX_INFO As SYMSRV_INDEX_INFOW
+#If Win64 Then
+'_IMAGEHLP64: the 32-bit names are the 64-bit types
+Public Alias ADDRESS As ADDRESS64
+Public Alias KDHELP As KDHELP64
+Public Alias STACKFRAME As STACKFRAME64
+Public Alias IMAGEHLP_SYMBOL As IMAGEHLP_SYMBOL64
+Public Alias IMAGEHLP_SYMBOL_PACKAGE As IMAGEHLP_SYMBOL64_PACKAGE
+Public Alias IMAGEHLP_SYMBOLW As IMAGEHLP_SYMBOLW64
+Public Alias IMAGEHLP_SYMBOLW_PACKAGE As IMAGEHLP_SYMBOLW64_PACKAGE
+Public Alias IMAGEHLP_MODULE As IMAGEHLP_MODULEW64 'IMAGEHLP_MODULE -> IMAGEHLP_MODULE64 -> IMAGEHLP_MODULEW64
+Public Alias IMAGEHLP_MODULEW As IMAGEHLP_MODULEW64
+Public Alias IMAGEHLP_LINE As IMAGEHLP_LINEW64 'IMAGEHLP_LINE -> IMAGEHLP_LINE64 -> IMAGEHLP_LINEW64
+Public Alias IMAGEHLP_LINEW As IMAGEHLP_LINEW64 'WinDevLib addition; the SDK has no IMAGEHLP_LINEW on x64
+Public Alias IMAGEHLP_DEFERRED_SYMBOL_LOAD As IMAGEHLP_DEFERRED_SYMBOL_LOADW64 'IMAGEHLP_DEFERRED_SYMBOL_LOAD -> IMAGEHLP_DEFERRED_SYMBOL_LOAD64 -> IMAGEHLP_DEFERRED_SYMBOL_LOADW64
+Public Alias IMAGEHLP_DUPLICATE_SYMBOL As IMAGEHLP_DUPLICATE_SYMBOL64
+#Else
+'x86: the neutral 32-bit names use the W versions, like SymGetModuleInfo -> SymGetModuleInfoW
+Public Alias IMAGEHLP_MODULE As IMAGEHLP_MODULEW
+Public Alias IMAGEHLP_LINE As IMAGEHLP_LINEW
+#End If
+Public Alias IMAGEHLP_JIT_SYMBOL_MAP As IMAGEHLP_JIT_SYMBOLMAP 'Previous WinDevLib name, kept for compatibility
 
 Public Alias MINIDUMP_HANDLE_DESCRIPTOR_N As MINIDUMP_HANDLE_DESCRIPTOR_2
 Public Alias MINIDUMP_MISC_INFO_N As MINIDUMP_MISC_INFO_5

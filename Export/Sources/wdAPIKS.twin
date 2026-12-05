@@ -156,9 +156,9 @@ End Interface
 [InterfaceId("31EFAC30-515C-11D0-A9AA-00AA0061BE93")]
 [OleAutomation(False)]
 Interface IKsPropertySet Extends stdole.IUnknown
-    Sub Get(rguidPropSet As UUID, ByVal ulId As Long, pInstanceData As any, ByVal ulInstanceLength As Long, pPropertyData As any, ByVal ulDataLength As Long, Optional pulBytesReturned As Long)
     Sub Set(rguidPropSet As UUID, ByVal ulId As Long, pInstanceData As any, ByVal ulInstanceLength As Long, pPropertyData As any, ByVal ulDataLength As Long)
-    Sub QuerySupport(rguidPropSet As UUID, ByVal ulId As Long, pulTypeSupport As KsPropertyTypeSupport)
+    Sub Get(rguidPropSet As UUID, ByVal ulId As Long, pInstanceData As any, ByVal ulInstanceLength As Long, pPropertyData As any, ByVal ulDataLength As Long, Optional pulBytesReturned As Long)
+    Sub QuerySupported(guidPropSet As UUID, ByVal dwPropID As Long, pTypeSupport As KsPropertyTypeSupport)
 End Interface
 
 [InterfaceId("7F40EAC0-3947-11D2-874E-00A0C9223196")]
@@ -272,6 +272,7 @@ End Enum
 Public Enum KsPropertyTypes
     KSPROPERTY_TYPE_GET = &H00000001
     KSPROPERTY_TYPE_SET = &H00000002
+    KSPROPERTY_TYPE_GETPAYLOADSIZE = &H00000004
     KSPROPERTY_TYPE_SETSUPPORT = &H00000100
     KSPROPERTY_TYPE_BASICSUPPORT = &H00000200
     KSPROPERTY_TYPE_RELATIONS = &H00000400
@@ -1128,6 +1129,13 @@ Public Type KSPIN_CONNECT
     Priority As KSPRIORITY
 End Type
 
+[Description("WARNING: Buffer substituted for variable C-style array")]
+Public Type KSPIN_PHYSICALCONNECTION
+    Size As Long
+    Pin As Long
+    SymbolicLinkName(0 To (MAX_PATH - 1)) As Integer
+End Type
+
 ' #define DEFINE_KSPIN_INTERFACE_TABLE(tablename)\
 ' const KSPIN_INTERFACE tablename[] =
 
@@ -1795,6 +1803,18 @@ Public Enum KSEVENT_STREAMALLOCATOR
     KSEVENT_STREAMALLOCATOR_FREEFRAME
 End Enum
 
+Public Function KSMETHODSETID_StreamAllocator() As UUID
+'{cf6e4341-ec87-11cf-a130-0020afd156e4}
+Static iid As UUID
+ If (iid.Data1 = 0) Then Call DEFINE_UUID(iid, &Hcf6e4341, CInt(&Hec87), CInt(&H11cf), &Ha1, &H30, &H00, &H20, &Haf, &Hd1, &H56, &He4)
+ KSMETHODSETID_StreamAllocator = iid
+End Function
+
+Public Enum KSMETHOD_STREAMALLOCATOR
+    KSMETHOD_STREAMALLOCATOR_ALLOC
+    KSMETHOD_STREAMALLOCATOR_FREE
+End Enum
+
 ' #define DEFINE_KSMETHOD_ITEM_STREAMALLOCATOR_ALLOC(Handler)\
     ' DEFINE_KSMETHOD_ITEM(\
         ' KSMETHOD_STREAMALLOCATOR_ALLOC,\
@@ -2150,7 +2170,7 @@ Public Function KSCONVERT_PERFORMANCE_TIME(ByVal Frequency As LongLong, ByVal Pe
 End Function
 
 Public Type KSCLOCK_CREATE
-    CreateFlags As KSPROPERTY_CLOCK
+    CreateFlags As Long
 End Type
 
 Public Type KSCORRELATED_TIME
@@ -2294,7 +2314,7 @@ Public Type MF_MDL_SHARED_PAYLOAD_KEY
     CopyMemory Me.GMDLHandle.Data2, value, 4
     End Property
     Property Get combined_uPayload() As LongLong
-    Dim tmp As Long
+    Dim tmp As LongLong
     CopyMemory tmp, ByVal VarPtr(Me.GMDLHandle.Data4(0)), 8
     Return tmp
     End Property
@@ -2341,6 +2361,7 @@ Public Function DEFINE_KSPROPERTY_ITEM(ByVal PropertyId As Long, ByVal GetHandle
         .MinProperty = MinProperty
         .MinData = MinData
         .SetPropertyHandler = SetHandler
+        .Values = Values
         .RelationsCount = RelationsCount
         .Relations = Relations
         .SupportHandler = SupportHandler
@@ -2369,20 +2390,20 @@ Public Type KSPROPERTY_ITEM
     SerializedSize As Long
     
     'EUS
-    Property Get GetSupported() As Byte
-    Dim tmp As Byte
+    Property Get GetSupported() As CBoolean
+    Dim tmp As CBoolean
     CopyMemory tmp, Me.GetPropertyHandler, 1
     Return tmp
     End Property
-    Property Let GetSupported(ByVal value As Byte)
+    Property Let GetSupported(ByVal value As CBoolean)
     CopyMemory Me.GetPropertyHandler, value, 1
     End Property
-    Property Get SetSupported() As Byte
-    Dim tmp As Byte
+    Property Get SetSupported() As CBoolean
+    Dim tmp As CBoolean
     CopyMemory tmp, Me.SetPropertyHandler, 1
     Return tmp
     End Property
-    Property Let SetSupported(ByVal value As Byte)
+    Property Let SetSupported(ByVal value As CBoolean)
     CopyMemory Me.SetPropertyHandler, value, 1
     End Property
 End Type
@@ -2523,7 +2544,18 @@ Public Type KSSTREAM_SEGMENT
     CompletionEvent As LongPtr
 End Type
 
-
+[UseGetLastError(False)]
+Public Declare PtrSafe Function KsResolveRequiredAttributes Lib "ksproxy.ax" (ByRef DataRange As KSDATARANGE, ByRef Attributes As KSMULTIPLE_ITEM) As Long
+[UseGetLastError(False)]
+Public Declare PtrSafe Function KsOpenDefaultDevice Lib "ksproxy.ax" (ByRef Category As UUID, ByVal Access As Long, ByRef DeviceHandle As LongPtr) As Long
+[UseGetLastError(False)]
+Public Declare PtrSafe Function KsSynchronousDeviceControl Lib "ksproxy.ax" (ByVal Handle As LongPtr, ByVal IoControl As Long, ByRef InBuffer As Any, ByVal InLength As Long, ByRef OutBuffer As Any, ByVal OutLength As Long, ByRef BytesReturned As Long) As Long
+[UseGetLastError(False)]
+Public Declare PtrSafe Function KsGetMultiplePinFactoryItems Lib "ksproxy.ax" (ByVal FilterHandle As LongPtr, ByVal PinFactoryId As Long, ByVal PropertyId As Long, ByRef Items As LongPtr) As Long
+[UseGetLastError(False)]
+Public Declare PtrSafe Function KsGetMediaTypeCount Lib "ksproxy.ax" (ByVal FilterHandle As LongPtr, ByVal PinFactoryId As Long, ByRef MediaTypeCount As Long) As Long
+[UseGetLastError(False)]
+Public Declare PtrSafe Function KsGetMediaType Lib "ksproxy.ax" (ByVal Position As Long, ByRef AmMediaType As AM_MEDIA_TYPE, ByVal FilterHandle As LongPtr, ByVal PinFactoryId As Long) As Long
 
 Public Function IID_IKsClockPropertySet() As UUID
 '{5C5CBD84-E755-11D0-AC18-00A0C9223196}
@@ -3097,7 +3129,7 @@ Module wdAPIKSMedia
         If (iid.Data1 = 0) Then Call DEFINE_UUID(iid, &H74F3AEA8, &H9768, &H11D1, &H8E, &H07, &H00, &HA0, &HC9, &H5E, &HC2, &H2E)
     KSCATEGORY_ESCALANTE_PLATFORM_DRIVER = iid
     End Function
-    
+
     Public Function KSDATAFORMAT_TYPE_VIDEO() As UUID
     Static iid As UUID
         If (iid.Data1 = 0) Then Call DEFINE_UUID(iid, &H73646976, &H0000, &H0010, &H80, &H00, &H00, &HAA, &H00, &H38, &H9B, &H71)
@@ -3113,6 +3145,7 @@ Module wdAPIKSMedia
         If (iid.Data1 = 0) Then Call DEFINE_UUID(iid, &H73747874, &H0000, &H0010, &H80, &H00, &H00, &HAA, &H00, &H38, &H9B, &H71)
     KSDATAFORMAT_TYPE_TEXT = iid
     End Function
+    
     Public Function KSDATAFORMAT_SUBTYPE_WAVEFORMATEX() As UUID
     Static iid As UUID
         If (iid.Data1 = 0) Then Call DEFINE_UUID(iid, &H00000000, &H0000, &H0010, &H80, &H00, &H00, &HAA, &H00, &H38, &H9B, &H71)
@@ -3568,6 +3601,7 @@ Module wdAPIKSMedia
         MaximumBitsPerSample As Long
         MinimumSampleFrequency As Long
         MaximumSampleFrequency As Long
+        __pad As Long 'because KSDATARANGE should be 8 byte aligned but the ways to fix it are worse right now 
     End Type
     
     Public Function KSDATAFORMAT_SUBTYPE_RIFF() As UUID
@@ -4292,6 +4326,9 @@ Module wdAPIKSMedia
      If (iid.Data1 = 0) Then Call DEFINE_UUID(iid, &HB6F5A0A0, &H9E61, &H4F8C, &H91, &HE3, &H76, &HCF, &H0F, &H3C, &H47, &H1F)
     KSALGORITHMINSTANCE_SYSTEM_MICROPHONE_ARRAY_PROCESSOR = iid
     End Function
+    Public Function KSNODETYPE_MICROPHONE_ARRAY_PROCESSOR() As UUID
+        Return KSCATEGORY_MICROPHONE_ARRAY_PROCESSOR
+    End Function
     Public Function KSNODETYPE_DEV_SPECIFIC() As UUID
     Static iid As UUID
      If (iid.Data1 = 0) Then Call DEFINE_UUID(iid, &H941C7AC0, &HC559, &H11D0, &H8A, &H2B, &H00, &HA0, &HC9, &H25, &H5A, &HC1)
@@ -4301,6 +4338,9 @@ Module wdAPIKSMedia
     Static iid As UUID
      If (iid.Data1 = 0) Then Call DEFINE_UUID(iid, &H8074C5B2, &H3C66, &H11D2, &HB4, &H5A, &H30, &H78, &H30, &H2C, &H20, &H30)
     KSNODETYPE_PROLOGIC_ENCODER = iid
+    End Function
+    Public Function KSNODETYPE_SURROUND_ENCODER() As UUID
+        Return KSNODETYPE_PROLOGIC_ENCODER
     End Function
     Public Function KSNODETYPE_PEAKMETER() As UUID
     Static iid As UUID
@@ -4745,6 +4785,7 @@ Module wdAPIKSMedia
         Channels As Long
         Notes As Long
         ChannelMask As Long
+        __pad As Long ' C tail padding: KSDATARANGE is 8-byte aligned in the SDK (MSVC union with LONGLONG Alignment), so C's size is 96. tB can't 8-align it yet.
     End Type
     
     Public Function KSPROPSETID_Cyclic() As UUID
@@ -4938,6 +4979,10 @@ Module wdAPIKSMedia
         ReadPosition As LongPtr
     End Type
     
+    Public Type KSMIDILOOPED_EVENT
+        WriteEvent As LongPtr
+    End Type
+
     Public Type KSMIDILOOPED_EVENT2
         WriteEvent As LongPtr
         ReadEvent As LongPtr
@@ -4960,6 +5005,24 @@ Module wdAPIKSMedia
         ByteCount As Long   ' Number of bytes of data that follow this struct.
     End Type
     
+    Public Function KSDATAFORMAT_TYPE_STANDARD_ELEMENTARY_STREAM() As UUID
+    '{36523B11-8EE5-11d1-8CA3-0060B057664A}
+    Static iid As UUID
+     If (iid.Data1 = 0) Then Call DEFINE_UUID(iid, &H36523B11, CInt(&H8EE5), CInt(&H11d1), &H8C, &HA3, &H00, &H60, &HB0, &H57, &H66, &H4A)
+     KSDATAFORMAT_TYPE_STANDARD_ELEMENTARY_STREAM = iid
+    End Function
+    Public Function KSDATAFORMAT_TYPE_STANDARD_PES_PACKET() As UUID
+    '{36523B12-8EE5-11d1-8CA3-0060B057664A}
+    Static iid As UUID
+     If (iid.Data1 = 0) Then Call DEFINE_UUID(iid, &H36523B12, CInt(&H8EE5), CInt(&H11d1), &H8C, &HA3, &H00, &H60, &HB0, &H57, &H66, &H4A)
+     KSDATAFORMAT_TYPE_STANDARD_PES_PACKET = iid
+    End Function
+    Public Function KSDATAFORMAT_TYPE_STANDARD_PACK_HEADER() As UUID
+    '{36523B13-8EE5-11d1-8CA3-0060B057664A}
+    Static iid As UUID
+     If (iid.Data1 = 0) Then Call DEFINE_UUID(iid, &H36523B13, CInt(&H8EE5), CInt(&H11d1), &H8C, &HA3, &H00, &H60, &HB0, &H57, &H66, &H4A)
+     KSDATAFORMAT_TYPE_STANDARD_PACK_HEADER = iid
+    End Function
     Public Function KSDATAFORMAT_SUBTYPE_STANDARD_MPEG1_VIDEO() As UUID
     Static iid As UUID
      If (iid.Data1 = 0) Then Call DEFINE_UUID(iid, &H36523B21, &H8EE5, &H11D1, &H8C, &HA3, &H00, &H60, &HB0, &H57, &H66, &H4A)
@@ -5778,7 +5841,7 @@ Module wdAPIKSMedia
         '    DWORD               dwBitMasks[KS_iMASK_COLORS];       // True colour masks
         '    KS_TRUECOLORINFO    TrueColorInfo;                     // Both of the above
         '};
-        u(1023) As Byte
+        u(1035) As Byte
     End Type
     
     Public Const KS_SIZE_MASKS  = (KS_iMASK_COLORS * 4)
@@ -5984,7 +6047,7 @@ Module wdAPIKSMedia
         wMaxMBperSecFourResolutionsFullScalability As Integer
     End Type
     
-    Public Function KS_SIZE_MPEG1VIDEOINFO2(pv As KS_MPEGVIDEOINFO2) As Long
+    Public Function KS_SIZE_MPEGVIDEOINFO2(pv As KS_MPEGVIDEOINFO2) As Long
         Return &H84 + pv.cbSequenceHeader ' (FIELD_OFFSET(KS_MPEGVIDEOINFO2, bSequenceHeader[0]) + (pv)->cbSequenceHeader)
     End Function
     
@@ -5994,11 +6057,21 @@ Module wdAPIKSMedia
         KS_MPEGAUDIOINFO_27MhzTimebase = &H00000001
     End Enum
     
-    Public Type KS_MPEAUDIOINFO
+    Public Type KS_MPEGAUDIOINFO
         dwFlags As KsMPEGAudioInfoFlags ' use KS_MPEGAUDIOINFO_* defines.  Reject connection if undefined bits are not 0
         dwReserved1 As Long    ' must be 0; reject connection otherwise
         dwReserved2 As Long    ' must be 0; reject connection otherwise
         dwReserved3 As Long    ' must be 0; reject connection otherwise
+    End Type
+    
+    Public Type KS_DATAFORMAT_VIDEOINFOHEADER
+        DataFormat As KSDATAFORMAT
+        VideoInfoHeader As KS_VIDEOINFOHEADER
+    End Type
+    
+    Public Type KS_DATAFORMAT_VIDEOINFOHEADER2
+        DataFormat As KSDATAFORMAT
+        VideoInfoHeader2 As KS_VIDEOINFOHEADER2
     End Type
 
     Public Type KS_DATAFORMAT_MPEGVIDEOINFO2
@@ -6009,6 +6082,7 @@ Module wdAPIKSMedia
     Public Type KS_DATAFORMAT_H264VIDEOINFO
         DataFormat As KSDATAFORMAT
         H264VideoInfoHeader As KS_H264VIDEOINFO
+        __pad As Long ' C tail padding: KSDATAFORMAT is 8-byte aligned in the SDK (MSVC union with LONGLONG Alignment), so C's size is 152. tB can't 8-align it yet.
     End Type
 
     Public Type KS_DATAFORMAT_IMAGEINFO
@@ -6024,6 +6098,7 @@ Module wdAPIKSMedia
     Public Type KS_DATAFORMAT_VBIINFOHEADER
         DataFormat As KSDATAFORMAT
         VBIInfoHeader As KS_VBIINFOHEADER
+        __pad As Long ' C tail padding: KSDATAFORMAT is 8-byte aligned in the SDK (MSVC union with LONGLONG Alignment), so C's size is 112. tB can't 8-align it yet.
     End Type
 
     Public Type KS_VIDEO_STREAM_CONFIG_CAPS
@@ -6433,6 +6508,7 @@ Module wdAPIKSMedia
      If (iid.Data1 = 0) Then Call DEFINE_UUID(iid, &HFB6C4282, &H0353, &H11D1, &H90, &H5F, &H00, &H00, &HC0, &HCC, &H16, &HBA)
     PINNAME_VIDEO_PREVIEW = iid
     End Function
+    Public Function PINNAME_PREVIEW() As UUID: Return PINNAME_VIDEO_PREVIEW:     End Function
     Public Function PINNAME_VIDEO_ANALOGVIDEOIN() As UUID
     Static iid As UUID
      If (iid.Data1 = 0) Then Call DEFINE_UUID(iid, &HFB6C4283, &H0353, &H11D1, &H90, &H5F, &H00, &H00, &HC0, &HCC, &H16, &HBA)
@@ -7430,7 +7506,7 @@ End Enum
     End Function
     
     Public Const KSCAMERA_EXTENDEDPROP_FILTERSCOPE  = &HFFFFFFFF
-    Public Const KSCAMERA_EXTENDEDPROP_CAPS_RESERVED  = &HFF00000000000000
+    Public Const KSCAMERA_EXTENDEDPROP_CAPS_RESERVED  = &HFF00000000000000^
     
     Public Enum KSEVENT_CAMERAEVENT
         KSEVENT_PHOTO_SAMPLE_SCANNED
@@ -7442,8 +7518,15 @@ End Enum
     KSPROPERTYSETID_WindowsCameraEffect = iid
     End Function
     
-    Public Const KSCAMERA_EXTENDEDPROP_CAPS_MASK  As LongLong = &HFF00000000000000
-    Public Const KSCAMERA_EXTENDEDPROP_FLAG_MASK  As LongLong = &HFF00000000000000
+    
+    Public Const KSCAMERA_EXTENDEDPROP_CAPS_ASYNCCONTROL  As LongLong = &H8000000000000000^
+    Public Const KSCAMERA_EXTENDEDPROP_CAPS_CANCELLABLE  As LongLong = &H4000000000000000^
+    Public Const KSCAMERA_EXTENDEDPROP_FLAG_CANCELOPERATION  As LongLong = &H8000000000000000^
+    '  This mask represents the reserved bits for all capability flags.  All EXTENDEDPROP capability
+    '  flags defined below must NOT use the upper 8 bits.
+    '  Same applies to the flags.
+    Public Const KSCAMERA_EXTENDEDPROP_CAPS_MASK  As LongLong = &HFF00000000000000^
+    Public Const KSCAMERA_EXTENDEDPROP_FLAG_MASK  As LongLong = &HFF00000000000000^
     Public Const KSCAMERA_EXTENDEDPROP_PHOTOMODE_NORMAL  As LongLong = &H0000000000000000
     Public Const KSCAMERA_EXTENDEDPROP_PHOTOMODE_SEQUENCE  As LongLong = &H0000000000000001
     Public Const KSCAMERA_EXTENDEDPROP_WARMSTART_MODE_DISABLED  As LongLong = &H0000000000000000
@@ -7465,7 +7548,7 @@ End Enum
     Public Const KSCAMERA_EXTENDEDPROP_SCENEMODE_LANDSCAPE  As LongLong = &H0000000000000100
     Public Const KSCAMERA_EXTENDEDPROP_SCENEMODE_NIGHTPORTRAIT  As LongLong = &H0000000000000200
     Public Const KSCAMERA_EXTENDEDPROP_SCENEMODE_BACKLIT  As LongLong = &H0000000000000400
-    Public Const KSCAMERA_EXTENDEDPROP_SCENEMODE_MANUAL  As LongLong = &H0080000000000000
+    Public Const KSCAMERA_EXTENDEDPROP_SCENEMODE_MANUAL  As LongLong = &H0080000000000000^
     Public Const KSCAMERA_EXTENDEDPROP_VIDEOTORCH_OFF  As LongLong = &H0000000000000000
     Public Const KSCAMERA_EXTENDEDPROP_VIDEOTORCH_ON  As LongLong = &H0000000000000001
     Public Const KSCAMERA_EXTENDEDPROP_VIDEOTORCH_ON_ADJUSTABLEPOWER  As LongLong = &H0000000000000002
@@ -7542,7 +7625,7 @@ End Enum
     Public Const KSCAMERA_EXTENDEDPROP_FOCUS_DRIVERFALLBACK_OFF  As LongLong = &H0000000000000800
     Public Const KSCAMERA_EXTENDEDPROP_FOCUS_REGIONBASED  As LongLong = &H0000000000001000
     Public Const KSCAMERA_EXTENDEDPROP_FOCUS_MODE_ADVANCED_MASK  As LongLong = (KSCAMERA_EXTENDEDPROP_FOCUS_CONTINUOUSLOCK Or KSCAMERA_EXTENDEDPROP_FOCUS_UNLOCK Or KSCAMERA_EXTENDEDPROP_FOCUS_DRIVERFALLBACK_OFF Or KSCAMERA_EXTENDEDPROP_FOCUS_REGIONBASED)
-    Public Const KSCAMERA_EXTENDEDPROP_ISO_MANUAL  As LongLong = &H0080000000000000
+    Public Const KSCAMERA_EXTENDEDPROP_ISO_MANUAL  As LongLong = &H0080000000000000^
     Public Const KSCAMERA_EXTENDEDPROP_FLASH_ASSISTANT_OFF  As LongLong = &H0000000000000000
     Public Const KSCAMERA_EXTENDEDPROP_FLASH_ASSISTANT_ON  As LongLong = &H0000000000000080
     Public Const KSCAMERA_EXTENDEDPROP_FLASH_ASSISTANT_AUTO  As LongLong = &H0000000000000100
@@ -8948,6 +9031,9 @@ End Enum
      If (iid.Data1 = 0) Then Call DEFINE_UUID(iid, &Hdb47de20, &Hf628, &H11d1, &Hba, &H41, &H0, &Ha0, &Hc9, &Hd, &H2b, &H5)
     KSEVENTSETID_VIDCAPNotify = iid
     End Function
+    Public Function KSEVENTSETID_VIDCAPTOSTI() As UUID
+        Return KSEVENTSETID_VIDCAPNotify
+    End Function
     
     Public Enum KSEVENT_VIDCAPTOSTI
         KSEVENT_VIDCAPTOSTI_EXT_TRIGGER
@@ -9079,6 +9165,8 @@ End Enum
      If (iid.Data1 = 0) Then Call DEFINE_UUID(iid, &H4e73c07f, &H23cc, &H4955, &Ha7, &Hea, &H3d, &Ha5, &H2, &H49, &H62, &H90)
     KSPROPSETID_AudioBufferDuration = iid
     End Function
+    
+    Public Const KSPROPERTY_AUDIO_BUFFER_DURATION  = 1
     
     Public Function KSPROPSETID_AudioEngine() As UUID
     Static iid As UUID
