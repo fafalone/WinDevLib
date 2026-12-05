@@ -1,12 +1,12 @@
 '************************************************************************************
 'WinDevLib - Windows Development Library for twinBASIC
-'Version 9.5.772
+'Version 9.5.774
 '(c) 2022-2026 Jon Johnson (fafalone)
 'Project GUID: {1FCDB98D-617D-4995-9736-2ED0E4746A10}
-' 
+'
 '(formerly tbShellLib; this header was formerly the readme, see README.md in the 
 ' PROJECT EXPLORER panel for the new version)
-' 
+'
 'This module:
 'wdShellCore - Core shell interface set 
 ' 
@@ -449,7 +449,7 @@ End Interface
 [OleAutomation(False)]
 Interface IQueryInfo Extends stdole.IUnknown
     Sub GetInfoTip(ByVal dwFlags As QITipFlags, ppwszTip As LongPtr)
-    Sub GetInfoFlags(pdwFlags As QITipFlags)
+    Sub GetInfoFlags(pdwFlags As QIFlags)
 End Interface
 
 [InterfaceId("da22171f-70b4-43db-b38f-296741d1494c")]
@@ -11471,6 +11471,7 @@ Public Declare PtrSafe Sub Sleep Lib "kernel32" (ByVal dwMilliseconds As Long)
 Public Declare PtrSafe Function SleepEx Lib "kernel32" (ByVal dwMilliseconds As Long, ByVal bAlertable As BOOL) As Long
 [UseGetLastError(False)]
 Public Declare PtrSafe Sub CopyMemory Lib "kernel32" Alias "RtlMoveMemory" (Destination As Any, Source As Any, ByVal Length As LongPtr)
+
 [UseGetLastError(False)]
 Public Declare PtrSafe Sub MoveMemory Lib "kernel32" Alias "RtlMoveMemory" (Destination As Any, Source As Any, ByVal Length As LongPtr)
 [UseGetLastError(False)]
@@ -11480,6 +11481,43 @@ Public Declare PtrSafe Sub ZeroMemory Lib "kernel32" Alias "RtlZeroMemory" (Dest
 [UseGetLastError(False)]
 Public Declare PtrSafe Sub FillMemory Lib "kernel32" Alias "RtlFillMemory" (Destination As Any, ByVal Length As LongPtr, ByVal Fill As Long)
  
+Public Function memmove CDecl Naked(ByVal Destination As LongPtr, ByVal Source As LongPtr, ByVal Length As LongPtr) As LongPtr
+    #If Win64 Then
+    Emit(&H48, &H89, &HC8)               'mov     rax, rcx           ; return value = Destination
+    Emit(&H49, &H89, &HF2)               'mov     r10, rsi           ; rsi/rdi are nonvolatile: park them in
+    Emit(&H49, &H89, &HFB)               'mov     r11, rdi           ;   volatile regs so rsp never moves
+    Emit(&H48, &H89, &HD6)               'mov     rsi, rdx           ; rsi = Source
+    Emit(&H48, &H89, &HCF)               'mov     rdi, rcx           ; rdi = Destination
+    Emit(&H48, &H29, &HD1)               'sub     rcx, rdx           ; rcx = Destination - Source
+    Emit(&H4C, &H39, &HC1)               'cmp     rcx, r8            ; unsigned compare against Length
+    Emit(&H4C, &H89, &HC1)               'mov     rcx, r8            ; rcx = Length (mov leaves flags alone)
+    'The branch and everything it skips are one Emit, so the displacement never spans a statement:
+    '   jae copy (>= Length: forward is safe) / lea rsi, [rsi+rcx-1] / lea rdi, [rdi+rcx-1] / std
+    Emit(&H73, &H0B, &H48, &H8D, &H74, &H0E, &HFF, &H48, &H8D, &H7C, &H0F, &HFF, &HFD)
+    Emit(&HF3, &HA4)                     'copy:   rep movsb
+    Emit(&HFC)                           'cld                        ; DF must be clear on return
+    Emit(&H4C, &H89, &HD6)               'mov     rsi, r10           ; restore rsi
+    Emit(&H4C, &H89, &HDF)               'mov     rdi, r11           ; restore rdi
+    Emit(&HC3)                           'ret
+    #Else
+    Emit(&H56)                           'push    esi                ; proc uses esi/edi, so save them
+    Emit(&H57)                           'push    edi
+    Emit(&H8B, &H7C, &H24, &H0C)         'mov     edi, [esp+12]      ; Destination
+    Emit(&H8B, &H74, &H24, &H10)         'mov     esi, [esp+16]      ; Source
+    Emit(&H8B, &H4C, &H24, &H14)         'mov     ecx, [esp+20]      ; Length
+    Emit(&H89, &HF8)                     'mov     eax, edi
+    Emit(&H29, &HF0)                     'sub     eax, esi           ; eax = Destination - Source
+    Emit(&H39, &HC8)                     'cmp     eax, ecx           ; unsigned compare against Length
+    'Same as above: jae copy / lea esi, [esi+ecx-1] / lea edi, [edi+ecx-1] / std
+    Emit(&H73, &H09, &H8D, &H74, &H0E, &HFF, &H8D, &H7C, &H0F, &HFF, &HFD)
+    Emit(&HF3, &HA4)                     'copy:   rep movsb
+    Emit(&HFC)                           'cld                        ; DF must be clear on return
+    Emit(&H8B, &H44, &H24, &H0C)         'mov     eax, [esp+12]      ; return value = Destination
+    Emit(&H5F)                           'pop     edi                ; restore edi
+    Emit(&H5E)                           'pop     esi                ; restore esi
+    Emit(&HC3)                           'ret                        ; CDecl: caller adjusts stack
+    #End If
+End Function
 Public Function memset CDecl Naked(ByVal Destination As LongPtr, ByVal Fill As Long, ByVal Length As LongPtr) As LongPtr
     #If Win64 Then
     Emit(&H57)                   'push    rdi              ; save rdi

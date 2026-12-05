@@ -17,7 +17,7 @@ Module wdWTS
 
 Public Declare PtrSafe Function WTSGetActiveConsoleSessionId Lib "kernel32" () As Long
 Public Declare PtrSafe Function WTSGetServiceSessionId Lib "kernel32" () As Long
-Public Declare PtrSafe Function WTSIsServerContainer Lib "kernel32" () As Byte
+Public Declare PtrSafe Function WTSIsServerContainer Lib "kernel32" () As CBoolean
     
 'WtsApi32.h
 Public Const WTS_CURRENT_SERVER  = 0 ' ((HANDLE)NULL)
@@ -89,7 +89,7 @@ Public Const WTS_ANY_SESSION  = (-2)
     End Enum
 
     Public Type WTS_SERVER_INFOA
-        pServerName As String ' server name
+        pServerName As LongPtr ' server name
     End Type
     Public Type WTS_SERVER_INFOW
         pServerName As LongPtr ' server name
@@ -98,7 +98,7 @@ Public Const WTS_ANY_SESSION  = (-2)
     
     Public Type WTS_SESSION_INFOA
         SessionId As Long ' session id
-        pWinStationName As String ' name of WinStation this session is
+        pWinStationName As LongPtr ' name of WinStation this session is
         ' connected to
         State As WTS_CONNECTSTATE_CLASS ' connection state (see enum)
     End Type
@@ -114,11 +114,11 @@ Public Const WTS_ANY_SESSION  = (-2)
         ExecEnvId As Long
         State As WTS_CONNECTSTATE_CLASS
         SessionId As Long
-        pSessionName As String
-        pHostName As String
-        pUserName As String
-        pDomainName As String
-        pFarmName As String
+        pSessionName As LongPtr
+        pHostName As LongPtr
+        pUserName As LongPtr
+        pDomainName As LongPtr
+        pFarmName As LongPtr
     End Type
     Public Type WTS_SESSION_INFO_1W
         ExecEnvId As Long
@@ -135,7 +135,7 @@ Public Const WTS_ANY_SESSION  = (-2)
     Public Type WTS_PROCESS_INFOA
         SessionId As Long ' session id
         ProcessId As Long ' process id
-        pProcessName As String ' name of process
+        pProcessName As LongPtr ' name of process
         pUserSid As LongPtr 'PSID ' user's SID
     End Type
     Public Type WTS_PROCESS_INFOW
@@ -183,6 +183,8 @@ Public Const WTS_ANY_SESSION  = (-2)
         WTSValidationInfo   ' Info Class value used to fetch Validation Information through the WTSQuerySessionInformation
         WTSSessionAddressV4
         WTSIsRemoteSession
+        WTSSessionActivityId
+        WTSCapabilityCheck
     End Enum
     
     Public Type WTSCONFIGINFOA
@@ -221,7 +223,7 @@ Public Const WTS_ANY_SESSION  = (-2)
         IncomingFrames As Long
         OutgoingFrames As Long
         IncomingCompressedBytes As Long
-        OutgoingCompressedBytes As Long
+        OutgoingCompressedBy As Long
         WinStationName(0 To (WINSTATIONNAME_LENGTH - 1)) As Byte
         Domain(0 To (DOMAIN_LENGTH - 1)) As Byte
         UserName(0 To (USERNAME_LENGTH)) As Byte ' name of WinStation this session is
@@ -321,7 +323,7 @@ Public Const WTS_ANY_SESSION  = (-2)
         InitialProgram(0 To (MAX_PATH)) As Byte
         EncryptionLevel As Byte ' security level of encryption pd
         ClientAddressFamily As Long
-        ClientAddress(0 To (CLIENTADDRESS_LENGTH)) As Byte
+        ClientAddress(0 To (CLIENTADDRESS_LENGTH)) As Integer
         HRes As Integer
         VRes As Integer
         ColorDepth As Integer
@@ -380,9 +382,9 @@ Public Const WTS_ANY_SESSION  = (-2)
     End Type
     Public Type WTS_VALIDATION_INFORMATIONW
         ProductInfo As PRODUCT_INFOW
-        License(0 To (VALIDATIONINFORMATION_LICENSE_LENGTH - 1)) As Integer
+        License(0 To (VALIDATIONINFORMATION_LICENSE_LENGTH - 1)) As Byte
         LicenseLength As Long
-        HardwareID(0 To (VALIDATIONINFORMATION_HARDWAREID_LENGTH - 1)) As Integer
+        HardwareID(0 To (VALIDATIONINFORMATION_HARDWAREID_LENGTH - 1)) As Byte
         HardwareIDLength As Long
     End Type
     'Alias WTS_VALIDATION_INFORMATION As WTS_VALIDATION_INFORMATIONW
@@ -566,6 +568,7 @@ Public Const WTS_ANY_SESSION  = (-2)
         WTS_CHANNEL_OPTION_DYNAMIC_NO_COMPRESS = &H00000008
     End Enum
     
+    Public Declare PtrSafe Function WTSVirtualChannelOpen Lib "Wtsapi32" (ByVal hServer As LongPtr, ByVal SessionId As Long, ByVal pVirtualName As String) As LongPtr
     Public Declare PtrSafe Function WTSVirtualChannelOpenEx Lib "Wtsapi32" (ByVal SessionId As Long, ByVal pVirtualName As String, ByVal flags As WTSChannelOptions) As LongPtr
     Public Declare PtrSafe Function WTSVirtualChannelClose Lib "Wtsapi32" (ByVal hChannelHandle As LongPtr) As BOOL
     Public Declare PtrSafe Function WTSVirtualChannelRead Lib "Wtsapi32" (ByVal hChannelHandle As LongPtr, ByVal TimeOut As Long, Buffer As Any, ByVal BufferSize As Long, pBytesRead As Long) As BOOL
@@ -596,7 +599,7 @@ Public Const WTS_ANY_SESSION  = (-2)
         SessionId As Long
         ProcessId As Long
         pProcessName As LongPtr
-        pUserSid As String 'PSID
+        pUserSid As LongPtr 'PSID
         NumberOfThreads As Long
         HandleCount As Long
         PagefileUsage As Long
@@ -626,6 +629,9 @@ Public Const WTS_ANY_SESSION  = (-2)
         WTSTypeProcessInfoLevel0
         WTSTypeProcessInfoLevel1
         WTSTypeSessionInfoLevel1
+        ' #if (NTDDI_VERSION >= NTDDI_WIN11_GE)
+        WTSTypeCloudAuthServerNonce
+        WTSTypeSerializedUserCredential
     End Enum
     
     Public Declare PtrSafe Function WTSFreeMemoryExA Lib "Wtsapi32" (ByVal WTSTypeClass As WTS_TYPE_CLASS, ByVal pMemory As LongPtr, ByVal NumberOfEntries As Long) As BOOL
@@ -712,16 +718,28 @@ Public Const WTS_ANY_SESSION  = (-2)
     Public Declare PtrSafe Function WTSCreateListenerA Lib "Wtsapi32" (ByVal hServer As LongPtr, ByVal pReserved As LongPtr, ByVal Reserved As Long, ByVal pListenerName As String, pBuffer As WTSLISTENERCONFIGA, ByVal flag As WTSCreateListenerFlags) As BOOL
     Public Declare PtrSafe Function WTSCreateListenerW Lib "Wtsapi32" (ByVal hServer As LongPtr, ByVal pReserved As LongPtr, ByVal Reserved As Long, ByVal pListenerName As LongPtr, pBuffer As WTSLISTENERCONFIGW, ByVal flag As WTSCreateListenerFlags) As BOOL
     Public DeclareWide PtrSafe Function WTSCreateListener Lib "Wtsapi32" Alias "WTSCreateListenerW" (ByVal hServer As LongPtr, ByVal pReserved As LongPtr, ByVal Reserved As Long, ByVal pListenerName As String, pBuffer As WTSLISTENERCONFIG, ByVal flag As WTSCreateListenerFlags) As BOOL
-    Public Declare PtrSafe Function WTSSetListenerSecurityA Lib "Wtsapi32" (ByVal hServer As LongPtr, ByVal pReserved As LongPtr, ByVal Reserved As Long, ByVal pListenerName As String, SecurityInformation As SECURITY_INFORMATION, pSecurityDescriptor As SECURITY_DESCRIPTOR) As BOOL
-    Public Declare PtrSafe Function WTSSetListenerSecurityW Lib "Wtsapi32" (ByVal hServer As LongPtr, ByVal pReserved As LongPtr, ByVal Reserved As Long, ByVal pListenerName As LongPtr, SecurityInformation As SECURITY_INFORMATION, pSecurityDescriptor As SECURITY_DESCRIPTOR) As BOOL
-    Public DeclareWide PtrSafe Function WTSSetListenerSecurity Lib "Wtsapi32" Alias "WTSSetListenerSecurityW" (ByVal hServer As LongPtr, ByVal pReserved As LongPtr, ByVal Reserved As Long, ByVal pListenerName As String, SecurityInformation As SECURITY_INFORMATION, pSecurityDescriptor As SECURITY_DESCRIPTOR) As BOOL
+    Public Declare PtrSafe Function WTSSetListenerSecurityA Lib "Wtsapi32" (ByVal hServer As LongPtr, ByVal pReserved As LongPtr, ByVal Reserved As Long, ByVal pListenerName As String, ByVal SecurityInformation As SECURITY_INFORMATION, pSecurityDescriptor As SECURITY_DESCRIPTOR) As BOOL
+    Public Declare PtrSafe Function WTSSetListenerSecurityW Lib "Wtsapi32" (ByVal hServer As LongPtr, ByVal pReserved As LongPtr, ByVal Reserved As Long, ByVal pListenerName As LongPtr, ByVal SecurityInformation As SECURITY_INFORMATION, pSecurityDescriptor As SECURITY_DESCRIPTOR) As BOOL
+    Public DeclareWide PtrSafe Function WTSSetListenerSecurity Lib "Wtsapi32" Alias "WTSSetListenerSecurityW" (ByVal hServer As LongPtr, ByVal pReserved As LongPtr, ByVal Reserved As Long, ByVal pListenerName As String, ByVal SecurityInformation As SECURITY_INFORMATION, pSecurityDescriptor As SECURITY_DESCRIPTOR) As BOOL
     Public Declare PtrSafe Function WTSGetListenerSecurityA Lib "Wtsapi32" (ByVal hServer As LongPtr, ByVal pReserved As LongPtr, ByVal Reserved As Long, ByVal pListenerName As String, SecurityInformation As SECURITY_INFORMATION, pSecurityDescriptor As SECURITY_DESCRIPTOR, ByVal nLength As Long, lpnLengthNeeded As Long) As BOOL
     Public Declare PtrSafe Function WTSGetListenerSecurityW Lib "Wtsapi32" (ByVal hServer As LongPtr, ByVal pReserved As LongPtr, ByVal Reserved As Long, ByVal pListenerName As LongPtr, SecurityInformation As SECURITY_INFORMATION, pSecurityDescriptor As SECURITY_DESCRIPTOR, ByVal nLength As Long, lpnLengthNeeded As Long) As BOOL
     Public DeclareWide PtrSafe Function WTSGetListenerSecurity Lib "Wtsapi32" Alias "WTSGetListenerSecurityW" (ByVal hServer As LongPtr, ByVal pReserved As LongPtr, ByVal Reserved As Long, ByVal pListenerName As String, SecurityInformation As SECURITY_INFORMATION, pSecurityDescriptor As SECURITY_DESCRIPTOR, ByVal nLength As Long, lpnLengthNeeded As Long) As BOOL
+
+    Public Declare PtrSafe Function WTSCloudAuthOpen Lib "wtsapi32" (ByRef activityId As UUID) As LongPtr
+    Public Declare PtrSafe Sub WTSCloudAuthClose Lib "wtsapi32" (ByVal cloudAuthHandle As LongPtr)
+    Public Declare PtrSafe Function WTSCloudAuthGetServerNonce Lib "wtsapi32" (ByVal cloudAuthHandle As LongPtr, ByRef serverNonce As LongPtr) As BOOL
+    Public Type WTS_SERIALIZED_USER_CREDENTIAL
+        SerializationLength As Long
+        Serialization As LongPtr
+    End Type
+    Public Declare PtrSafe Function WTSCloudAuthConvertAssertionToSerializedUserCredential Lib "wtsapi32" (ByVal cloudAuthHandle As LongPtr, ByVal assertion As String, ByVal assertionLength As Long, ByVal resourceId As LongPtr, ByRef userCredential As LongPtr) As BOOL
+    Public Declare PtrSafe Function WTSCloudAuthNetworkLogonWithSerializedCredential Lib "wtsapi32" (ByVal cloudAuthHandle As LongPtr, ByRef userCredential As WTS_SERIALIZED_USER_CREDENTIAL, ByRef token As LongPtr) As BOOL
+    Public Declare PtrSafe Function WTSCloudAuthDuplicateSerializedUserCredential Lib "wtsapi32" (ByRef userCredential As WTS_SERIALIZED_USER_CREDENTIAL, ByRef duplicatedUserCredential As LongPtr) As BOOL
+    
     Public Declare PtrSafe Function WTSEnableChildSessions Lib "Wtsapi32" (ByVal bEnable As BOOL) As BOOL
     Public Declare PtrSafe Function WTSIsChildSessionsEnabled Lib "Wtsapi32" (pbEnable As BOOL) As BOOL
     Public Declare PtrSafe Function WTSGetChildSessionId Lib "Wtsapi32" (pSessionId As Long) As BOOL
-    
+    Public Declare PtrSafe Function WTSActiveSessionExists Lib "Wtsapi32" (pbActiveSessionExists As BOOL) As BOOL
     
 End Module
 
@@ -1052,7 +1070,7 @@ Module wdWinsta
         PassWord(NASIPASSWORD_LENGTH) As Integer 'NASIPASSWORD
         SessionName(NASISESSIONNAME_LENGTH) As Integer 'NASISESIONNAME
         FileServer(NASIFILESERVER_LENGTH) As Integer 'NASIFILESERVER
-        GlobalSession As Byte
+        GlobalSession As CBoolean
     End Type
     
     Public Type OEMTDCONFIG
@@ -1180,7 +1198,7 @@ Module wdWinsta
             ' TSHARE_COUNTERS TShareCounters;
             ' ULONG Reserved[100];
         ' } Specific;
-        Specific(24) As Long
+        Specific(99) As Long
     End Type
     
     Public Type THINWIRECACHE
@@ -1264,7 +1282,7 @@ Module wdWinsta
     ' typedef CHAR* PCLIENTDATANAME;
     Public Type WINSTATIONCLIENTDATA
         DataName(CLIENTDATANAME_LENGTH) As Byte 'CLIENTDATANAME ' Identifies the type of data sent in this WINSTATIONCLIENTDATA structure. The definition is dependent on the caller and on the client receiving it. This MUST be a data name following a format similar to that of the CLIENTDATANAME data type.
-        fUnicodeData As Byte ' TRUE indicates data is in Unicode format; FALSE otherwise.
+        fUnicodeData As CBoolean ' TRUE indicates data is in Unicode format; FALSE otherwise.
     End Type
     
     Public Enum LOADFACTORTYPE
@@ -1444,7 +1462,7 @@ Module wdWinsta
     
     Public Type TS_COUNTER_HEADER
         dwCounterID As Long
-        bResult As Byte
+        bResult As CBoolean
     End Type
     
     Public Type TS_COUNTER
@@ -1488,46 +1506,46 @@ Module wdWinsta
     ' Public Const LOGONID_CURRENT  = (-1)
     ' Public Const SERVERNAME_CURRENT As LongPtr = 0 '((PWSTR)NULL)
     
-    Public Declare PtrSafe Function WinStationFreeMemory Lib "winsta.dll" (ByVal Buffer As LongPtr) As Byte
+    Public Declare PtrSafe Function WinStationFreeMemory Lib "winsta.dll" (ByVal Buffer As LongPtr) As CBoolean
     Public Declare PtrSafe Function WinStationOpenServerW Lib "winsta.dll" (ByVal ServerName As LongPtr) As LongPtr
     Public DeclareWide PtrSafe Function WinStationOpenServer Lib "winsta.dll" Alias "WinStationOpenServerW" (ByVal ServerName As String) As LongPtr
-    Public Declare PtrSafe Function WinStationCloseServer Lib "winsta.dll" (ByVal ServerHandle As LongPtr) As Byte
-    Public Declare PtrSafe Function WinStationServerPing Lib "winsta.dll" (ByVal ServerHandle As LongPtr) As Byte
-    Public Declare PtrSafe Function WinStationGetTermSrvCountersValue Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal Count As Long, Counters As TS_COUNTER) As Byte
-    Public Declare PtrSafe Function WinStationShutdownSystem Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal ShutdownFlags As WinstaShutdownSystemFlags) As Byte
-    Public Declare PtrSafe Function WinStationWaitSystemEvent Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal EventMask As WinstaWaitSysEvtFlags, EventFlags As Long) As Byte
-    Public Declare PtrSafe Function WinStationRegisterConsoleNotification Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal WindowHandle As LongPtr, ByVal Flags As Long) As Byte
-    Public Declare PtrSafe Function WinStationUnRegisterConsoleNotification Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal WindowHandle As LongPtr) As Byte
-    Public Declare PtrSafe Function WinStationEnumerateW Lib "winsta.dll" (ByVal ServerHandle As LongPtr, SessionIds As LongPtr, Count As Long) As Byte
-    Public Declare PtrSafe Function WinStationEnumerate Lib "winsta.dll" Alias "WinStationEnumerateW" (ByVal ServerHandle As LongPtr, SessionIds As LongPtr, Count As Long) As Byte
-    Public Declare PtrSafe Function WinStationQueryInformationW Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal SessionId As Long, ByVal WinStationInformationClass As WINSTATIONINFOCLASS, pWinStationInformation As Any, ByVal WinStationInformationLength As Long, pReturnLength As Long) As Byte
-    Public DeclareWide PtrSafe Function WinStationQueryInformation Lib "winsta.dll" Alias "WinStationQueryInformationW" (ByVal ServerHandle As LongPtr, ByVal SessionId As Long, ByVal WinStationInformationClass As WINSTATIONINFOCLASS, pWinStationInformation As Any, ByVal WinStationInformationLength As Long, pReturnLength As Long) As Byte
-    Public Declare PtrSafe Function WinStationSetInformationW Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal SessionId As Long, ByVal WinStationInformationClass As WINSTATIONINFOCLASS, pWinStationInformation As Any, ByVal WinStationInformationLength As Long) As Byte
-    Public DeclareWide PtrSafe Function WinStationSetInformation Lib "winsta.dll" Alias "WinStationSetInformationW" (ByVal ServerHandle As LongPtr, ByVal SessionId As Long, ByVal WinStationInformationClass As WINSTATIONINFOCLASS, pWinStationInformation As Any, ByVal WinStationInformationLength As Long) As Byte
-    Public Declare PtrSafe Function WinStationNameFromLogonIdW Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal SessionId As Long, ByVal pWinStationName As LongPtr) As Byte
-    Public DeclareWide PtrSafe Function WinStationNameFromLogonId Lib "winsta.dll" Alias "WinStationNameFromLogonIdW" (ByVal ServerHandle As LongPtr, ByVal SessionId As Long, ByVal pWinStationName As String) As Byte
-    Public Declare PtrSafe Function LogonIdFromWinStationNameW Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal pWinStationName As LongPtr, SessionId As Long) As Byte
-    Public DeclareWide PtrSafe Function LogonIdFromWinStationName Lib "winsta.dll" Alias "LogonIdFromWinStationNameW" (ByVal ServerHandle As LongPtr, ByVal pWinStationName As String, SessionId As Long) As Byte
-    Public Declare PtrSafe Function WinStationSendMessageW Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal SessionId As Long, ByVal Title As LongPtr, ByVal TitleLength As Long, ByVal Message As LongPtr, ByVal MessageLength As Long, ByVal Style As Long, ByVal Timeout As Long, Response As Long, ByVal DoNotWait As Byte) As Byte
-    Public DeclareWide PtrSafe Function WinStationSendMessage Lib "winsta.dll" Alias "WinStationSendMessageW" (ByVal ServerHandle As LongPtr, ByVal SessionId As Long, ByVal Title As String, ByVal TitleLength As Long, ByVal Message As String, ByVal MessageLength As Long, ByVal Style As Long, ByVal Timeout As Long, Response As Long, ByVal DoNotWait As Byte) As Byte
-    Public Declare PtrSafe Function WinStationConnectW Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal SessionId As Long, ByVal TargetSessionId As Long, ByVal pPassword As LongPtr, ByVal bWait As Byte) As Byte
-    Public DeclareWide PtrSafe Function WinStationConnect Lib "winsta.dll" Alias "WinStationConnectW" (ByVal ServerHandle As LongPtr, ByVal SessionId As Long, ByVal TargetSessionId As Long, ByVal pPassword As String, ByVal bWait As Byte) As Byte
-    Public Declare PtrSafe Function WinStationDisconnect Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal SessionId As Long, ByVal bWait As Byte) As Byte
-    Public Declare PtrSafe Function WinStationReset Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal SessionId As Long, ByVal bWait As Byte) As Byte
-    Public Declare PtrSafe Function WinStationShadow Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal TargetServerName As LongPtr, ByVal TargetSessionId As Long, ByVal HotKeyVk As Byte, [TypeHint(WinstaShadowModifiers)] ByVal HotkeyModifiers As Integer) As Byte
-    Public Declare PtrSafe Function WinStationShadowStop Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal SessionId As Long, ByVal bWait As Byte) As Byte
-    Public Declare PtrSafe Function WinStationEnumerateProcesses Lib "winsta.dll" (ByVal ServerHandle As LongPtr, Processes As LongPtr) As Byte
-    Public Declare PtrSafe Function WinStationGetAllProcesses Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal Level As Long, NumberOfProcesses As Long, Processes As LongPtr) As Byte
-    Public Declare PtrSafe Function WinStationFreeGAPMemory Lib "winsta.dll" (ByVal Level As Long, ByVal Processes As LongPtr, ByVal NumberOfProcesses As Long) As Byte
-    Public Declare PtrSafe Function WinStationTerminateProcess Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal ProcessId As Long, ByVal ExitCode As Long) As Byte
+    Public Declare PtrSafe Function WinStationCloseServer Lib "winsta.dll" (ByVal ServerHandle As LongPtr) As CBoolean
+    Public Declare PtrSafe Function WinStationServerPing Lib "winsta.dll" (ByVal ServerHandle As LongPtr) As CBoolean
+    Public Declare PtrSafe Function WinStationGetTermSrvCountersValue Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal Count As Long, Counters As TS_COUNTER) As CBoolean
+    Public Declare PtrSafe Function WinStationShutdownSystem Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal ShutdownFlags As WinstaShutdownSystemFlags) As CBoolean
+    Public Declare PtrSafe Function WinStationWaitSystemEvent Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal EventMask As WinstaWaitSysEvtFlags, EventFlags As Long) As CBoolean
+    Public Declare PtrSafe Function WinStationRegisterConsoleNotification Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal WindowHandle As LongPtr, ByVal Flags As Long) As CBoolean
+    Public Declare PtrSafe Function WinStationUnRegisterConsoleNotification Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal WindowHandle As LongPtr) As CBoolean
+    Public Declare PtrSafe Function WinStationEnumerateW Lib "winsta.dll" (ByVal ServerHandle As LongPtr, SessionIds As LongPtr, Count As Long) As CBoolean
+    Public Declare PtrSafe Function WinStationEnumerate Lib "winsta.dll" Alias "WinStationEnumerateW" (ByVal ServerHandle As LongPtr, SessionIds As LongPtr, Count As Long) As CBoolean
+    Public Declare PtrSafe Function WinStationQueryInformationW Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal SessionId As Long, ByVal WinStationInformationClass As WINSTATIONINFOCLASS, pWinStationInformation As Any, ByVal WinStationInformationLength As Long, pReturnLength As Long) As CBoolean
+    Public DeclareWide PtrSafe Function WinStationQueryInformation Lib "winsta.dll" Alias "WinStationQueryInformationW" (ByVal ServerHandle As LongPtr, ByVal SessionId As Long, ByVal WinStationInformationClass As WINSTATIONINFOCLASS, pWinStationInformation As Any, ByVal WinStationInformationLength As Long, pReturnLength As Long) As CBoolean
+    Public Declare PtrSafe Function WinStationSetInformationW Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal SessionId As Long, ByVal WinStationInformationClass As WINSTATIONINFOCLASS, pWinStationInformation As Any, ByVal WinStationInformationLength As Long) As CBoolean
+    Public DeclareWide PtrSafe Function WinStationSetInformation Lib "winsta.dll" Alias "WinStationSetInformationW" (ByVal ServerHandle As LongPtr, ByVal SessionId As Long, ByVal WinStationInformationClass As WINSTATIONINFOCLASS, pWinStationInformation As Any, ByVal WinStationInformationLength As Long) As CBoolean
+    Public Declare PtrSafe Function WinStationNameFromLogonIdW Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal SessionId As Long, ByVal pWinStationName As LongPtr) As CBoolean
+    Public DeclareWide PtrSafe Function WinStationNameFromLogonId Lib "winsta.dll" Alias "WinStationNameFromLogonIdW" (ByVal ServerHandle As LongPtr, ByVal SessionId As Long, ByVal pWinStationName As String) As CBoolean
+    Public Declare PtrSafe Function LogonIdFromWinStationNameW Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal pWinStationName As LongPtr, SessionId As Long) As CBoolean
+    Public DeclareWide PtrSafe Function LogonIdFromWinStationName Lib "winsta.dll" Alias "LogonIdFromWinStationNameW" (ByVal ServerHandle As LongPtr, ByVal pWinStationName As String, SessionId As Long) As CBoolean
+    Public Declare PtrSafe Function WinStationSendMessageW Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal SessionId As Long, ByVal Title As LongPtr, ByVal TitleLength As Long, ByVal Message As LongPtr, ByVal MessageLength As Long, ByVal Style As Long, ByVal Timeout As Long, Response As Long, ByVal DoNotWait As CBoolean) As CBoolean
+    Public DeclareWide PtrSafe Function WinStationSendMessage Lib "winsta.dll" Alias "WinStationSendMessageW" (ByVal ServerHandle As LongPtr, ByVal SessionId As Long, ByVal Title As String, ByVal TitleLength As Long, ByVal Message As String, ByVal MessageLength As Long, ByVal Style As Long, ByVal Timeout As Long, Response As Long, ByVal DoNotWait As CBoolean) As CBoolean
+    Public Declare PtrSafe Function WinStationConnectW Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal SessionId As Long, ByVal TargetSessionId As Long, ByVal pPassword As LongPtr, ByVal bWait As CBoolean) As CBoolean
+    Public DeclareWide PtrSafe Function WinStationConnect Lib "winsta.dll" Alias "WinStationConnectW" (ByVal ServerHandle As LongPtr, ByVal SessionId As Long, ByVal TargetSessionId As Long, ByVal pPassword As String, ByVal bWait As CBoolean) As CBoolean
+    Public Declare PtrSafe Function WinStationDisconnect Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal SessionId As Long, ByVal bWait As CBoolean) As CBoolean
+    Public Declare PtrSafe Function WinStationReset Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal SessionId As Long, ByVal bWait As CBoolean) As CBoolean
+    Public Declare PtrSafe Function WinStationShadow Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal TargetServerName As LongPtr, ByVal TargetSessionId As Long, ByVal HotKeyVk As Byte, [TypeHint(WinstaShadowModifiers)] ByVal HotkeyModifiers As Integer) As CBoolean
+    Public Declare PtrSafe Function WinStationShadowStop Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal SessionId As Long, ByVal bWait As CBoolean) As CBoolean
+    Public Declare PtrSafe Function WinStationEnumerateProcesses Lib "winsta.dll" (ByVal ServerHandle As LongPtr, Processes As LongPtr) As CBoolean
+    Public Declare PtrSafe Function WinStationGetAllProcesses Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal Level As Long, NumberOfProcesses As Long, Processes As LongPtr) As CBoolean
+    Public Declare PtrSafe Function WinStationFreeGAPMemory Lib "winsta.dll" (ByVal Level As Long, ByVal Processes As LongPtr, ByVal NumberOfProcesses As Long) As CBoolean
+    Public Declare PtrSafe Function WinStationTerminateProcess Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal ProcessId As Long, ByVal ExitCode As Long) As CBoolean
     #If WDL_NO_BYVAL_UDT = 0 Then
-    Public Declare PtrSafe Function WinStationGetProcessSid Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal ProcessId As Long, ByVal ProcessStartTime As FILETIME, ByVal pProcessUserSid As LongPtr, dwSidSize As Long) As Byte
+    Public Declare PtrSafe Function WinStationGetProcessSid Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal ProcessId As Long, ByVal ProcessStartTime As FILETIME, ByVal pProcessUserSid As LongPtr, dwSidSize As Long) As CBoolean
     #Else
-    Public Declare PtrSafe Function WinStationGetProcessSid Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal ProcessId As Long, ByVal ProcessStartTime As LongLong /* FILETIME */, ByVal pProcessUserSid As LongPtr, dwSidSize As Long) As Byte
+    Public Declare PtrSafe Function WinStationGetProcessSid Lib "winsta.dll" (ByVal ServerHandle As LongPtr, ByVal ProcessId As Long, ByVal ProcessStartTime As LongLong /* FILETIME */, ByVal pProcessUserSid As LongPtr, dwSidSize As Long) As CBoolean
     #End If
-    Public Declare PtrSafe Function WinStationSwitchToServicesSession Lib "winsta.dll" () As Byte
-    Public Declare PtrSafe Function WinStationRevertFromServicesSession Lib "winsta.dll" () As Byte
-    Public Declare PtrSafe Function _WinStationWaitForConnect Lib "winsta.dll" () As Byte
+    Public Declare PtrSafe Function WinStationSwitchToServicesSession Lib "winsta.dll" () As CBoolean
+    Public Declare PtrSafe Function WinStationRevertFromServicesSession Lib "winsta.dll" () As CBoolean
+    Public Declare PtrSafe Function _WinStationWaitForConnect Lib "winsta.dll" () As CBoolean
        
     
     
@@ -1551,5 +1569,6 @@ Public Alias WTSLISTENERCONFIG As WTSLISTENERCONFIGW
 
 Public Alias TS_TIME_ZONE_INFORMATION As RTL_TIME_ZONE_INFORMATION
 
+Public Alias WRDS_SERIALIZED_USER_CREDENTIAL As WTS_SERIALIZED_USER_CREDENTIAL
 
 #End If

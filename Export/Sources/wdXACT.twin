@@ -135,7 +135,7 @@ Interface IXACT3Engine Extends IUnknown
     Sub PrepareStreamingWave(ByVal dwFlags As Long, entry As WAVEBANKENTRY, streamingParams As XACT_STREAMING_PARAMETERS, ByVal dwAlignment As Long, pdwSeekTable As Long, ByVal dwPlayOffset As Long, ByVal nLoopCount As XACTLOOPCOUNT, ppWave As IXACT3Wave)
     #Else
     Sub PrepareInMemoryWave(ByVal dwFlags As Long, ByVal entry_dwFlagsAndDuration As Long, ByVal entry_Format_dwValue As Long, ByVal entry_PlayRegion_dwOffset As Long, ByVal entry_PlayRegion_dwLength As Long, ByVal entry_LoopRegion_dwStartSample As Long, ByVal entry_LoopRegion_dwTotalSamples As Long, pdwSeekTable As Long, pbWaveData As Any, ByVal dwPlayOffset As Long, ByVal nLoopCount As XACTLOOPCOUNT, ppWave As IXACT3Wave)
-    Sub PrepareStreamingWave(ByVal dwFlags As Long, ByVal entry_dwFlagsAndDuration As Long, ByVal entry_Format_dwValue As Long, ByVal entry_PlayRegion_dwOffset As Long, ByVal entry_PlayRegion_dwLength As Long, ByVal entry_LoopRegion_dwStartSample As Long, ByVal entry_LoopRegion_dwTotalSamples As Long, ByVal streamingParams_file As LongPtr, ByVal streamingParams_offset As Long, ByVal streamingParams_flags As Long, ByVal streamingParams_packetSize As Integer, ByVal streamingParams_pad as Integer, ByVal dwAlignment As Long, pdwSeekTable As Long, ByVal dwPlayOffset As Long, ByVal nLoopCount As XACTLOOPCOUNT, ppWave As IXACT3Wave)
+    Sub PrepareStreamingWave(ByVal dwFlags As Long, ByVal entry_dwFlagsAndDuration As Long, ByVal entry_Format_dwValue As Long, ByVal entry_PlayRegion_dwOffset As Long, ByVal entry_PlayRegion_dwLength As Long, ByVal entry_LoopRegion_dwStartSample As Long, ByVal entry_LoopRegion_dwTotalSamples As Long, ByVal streamingParams_file As LongPtr, ByVal streamingParams_offset As Long, ByVal streamingParams_flags As Long, ByVal streamingParams_packetSize As Integer, ByVal dwAlignment As Long, pdwSeekTable As Long, ByVal dwPlayOffset As Long, ByVal nLoopCount As XACTLOOPCOUNT, ppWave As IXACT3Wave)
     #End If
     Sub RegisterNotification(pNotificationDesc As XACT_NOTIFICATION_DESCRIPTION)
     Sub UnRegisterNotification(pNotificationDesc As XACT_NOTIFICATION_DESCRIPTION)
@@ -960,7 +960,7 @@ Public Sub XMA2FillFormatEx( _
         Case Else: fmt.ChannelMask = 0
     End Select
 
-    fmt.SamplesEncoded = entry.dwFlagsAndDuration
+    fmt.SamplesEncoded = (entry.dwFlagsAndDuration >> 4) And &H0FFFFFFF ' Duration is bits 4-31; dwFlags is bits 0-3
     fmt.BytesPerBlock = 65536  ' XACT_FIXED_XMA_BLOCK_SIZE
     fmt.PlayBegin = entry.PlayRegion.dwOffset
     fmt.PlayLength = entry.PlayRegion.dwLength
@@ -1342,6 +1342,10 @@ Public Enum XACTCueStates
     XACT_CUESTATE_PAUSED = XACT_STATE_PAUSED  ' Paused (can be combined with other states)
 End Enum
 
+' Engine flags
+Public Const XACT_FLAG_ENGINE_CREATE_MANAGEDATA  = XACT_FLAG_MANAGEDATA
+Public Const XACT_FLAG_ENGINE_STOP_IMMEDIATE  = XACT_FLAG_STOP_IMMEDIATE
+
 Public Const XACT_FLAG_API_AUDITION_MODE = &H00000001
 Public Const XACT_FLAG_API_DEBUG_MODE    = &H00000002
 
@@ -1551,8 +1555,66 @@ Public Function XACT3DInitialize(pEngine As IXACT3Engine, X3DInstance As X3DAUDI
 End Function
 
 Public Function XACT3DCalculate(X3DInstance As X3DAUDIO_HANDLE, pListener As X3DAUDIO_LISTENER, pEmitter As X3DAUDIO_EMITTER, pDSPSettings As X3DAUDIO_DSP_SETTINGS) As Long ' HRESULT
+    ' pEmitter keeps these pointers after the call returns, so the default azimuths and
+    ' distance curve need Static storage, like the static arrays in xact3d3.h.
+    ' A repeated fill writes the same values in place, so the addresses never change.
+    Static StereoLayout(0 To 1) As Single
+    Static Layout2Point1(0 To 2) As Single
+    Static QuadLayout(0 To 3) As Single
+    Static Layout4Point1(0 To 4) As Single
+    Static Layout5Point1(0 To 5) As Single
+    Static Layout7Point1(0 To 7) As Single
+    Static DefaultCurvePoints(0 To 1) As X3DAUDIO_DISTANCE_CURVE_POINT
+    Static DefaultCurve As X3DAUDIO_DISTANCE_CURVE
+    Static bInitialized As Boolean
+
     Dim hr As Long
     hr = S_OK
+
+    If bInitialized = False Then
+        StereoLayout(0) = LEFT_AZIMUTH
+        StereoLayout(1) = RIGHT_AZIMUTH
+
+        Layout2Point1(0) = LEFT_AZIMUTH
+        Layout2Point1(1) = RIGHT_AZIMUTH
+        Layout2Point1(2) = LOW_FREQUENCY_AZIMUTH
+
+        QuadLayout(0) = FRONT_LEFT_AZIMUTH
+        QuadLayout(1) = FRONT_RIGHT_AZIMUTH
+        QuadLayout(2) = BACK_LEFT_AZIMUTH
+        QuadLayout(3) = BACK_RIGHT_AZIMUTH
+
+        Layout4Point1(0) = FRONT_LEFT_AZIMUTH
+        Layout4Point1(1) = FRONT_RIGHT_AZIMUTH
+        Layout4Point1(2) = LOW_FREQUENCY_AZIMUTH
+        Layout4Point1(3) = BACK_LEFT_AZIMUTH
+        Layout4Point1(4) = BACK_RIGHT_AZIMUTH
+
+        Layout5Point1(0) = FRONT_LEFT_AZIMUTH
+        Layout5Point1(1) = FRONT_RIGHT_AZIMUTH
+        Layout5Point1(2) = FRONT_CENTER_AZIMUTH
+        Layout5Point1(3) = LOW_FREQUENCY_AZIMUTH
+        Layout5Point1(4) = BACK_LEFT_AZIMUTH
+        Layout5Point1(5) = BACK_RIGHT_AZIMUTH
+
+        Layout7Point1(0) = FRONT_LEFT_AZIMUTH
+        Layout7Point1(1) = FRONT_RIGHT_AZIMUTH
+        Layout7Point1(2) = FRONT_CENTER_AZIMUTH
+        Layout7Point1(3) = LOW_FREQUENCY_AZIMUTH
+        Layout7Point1(4) = BACK_LEFT_AZIMUTH
+        Layout7Point1(5) = BACK_RIGHT_AZIMUTH
+        Layout7Point1(6) = LEFT_AZIMUTH
+        Layout7Point1(7) = RIGHT_AZIMUTH
+
+        DefaultCurvePoints(0).Distance = 0.0!
+        DefaultCurvePoints(0).DSPSetting = 1.0!
+        DefaultCurvePoints(1).Distance = 1.0!
+        DefaultCurvePoints(1).DSPSetting = 1.0!
+        DefaultCurve.pPoints = VarPtr(DefaultCurvePoints(0))
+        DefaultCurve.PointCount = 2
+
+        bInitialized = True
+    End If
 
     If (VarPtr(pListener) = 0) Or (VarPtr(pEmitter) = 0) Or (VarPtr(pDSPSettings) = 0) Then
         hr = E_POINTER
@@ -1562,29 +1624,18 @@ Public Function XACT3DCalculate(X3DInstance As X3DAUDIO_HANDLE, pListener As X3D
         If (pEmitter.ChannelCount > 1) And (pEmitter.pChannelAzimuths = 0) Then
             pEmitter.ChannelRadius = 1.0!
             Select Case pEmitter.ChannelCount
-                Case 2: pEmitter.pChannelAzimuths = VarPtr(aStereoLayout(0))
-                Case 3: pEmitter.pChannelAzimuths = VarPtr(a2Point1Layout(0))
-                Case 4: pEmitter.pChannelAzimuths = VarPtr(aQuadLayout(0))
-                Case 5: pEmitter.pChannelAzimuths = VarPtr(a4Point1Layout(0))
-                Case 6: pEmitter.pChannelAzimuths = VarPtr(a5Point1Layout(0))
-                Case 8: pEmitter.pChannelAzimuths = VarPtr(a7Point1Layout(0))
+                Case 2: pEmitter.pChannelAzimuths = VarPtr(StereoLayout(0))
+                Case 3: pEmitter.pChannelAzimuths = VarPtr(Layout2Point1(0))
+                Case 4: pEmitter.pChannelAzimuths = VarPtr(QuadLayout(0))
+                Case 5: pEmitter.pChannelAzimuths = VarPtr(Layout4Point1(0))
+                Case 6: pEmitter.pChannelAzimuths = VarPtr(Layout5Point1(0))
+                Case 8: pEmitter.pChannelAzimuths = VarPtr(Layout7Point1(0))
                 Case Else: hr = E_FAIL
             End Select
         End If
     End If
 
     If SUCCEEDED(hr) Then
-        ' Static arrays initialized once - declare at module level if truly static
-        Dim DefaultCurvePoints(0 To 1) As X3DAUDIO_DISTANCE_CURVE_POINT
-        DefaultCurvePoints(0).Distance = 0.0!
-        DefaultCurvePoints(0).DSPSetting = 1.0!
-        DefaultCurvePoints(1).Distance = 1.0!
-        DefaultCurvePoints(1).DSPSetting = 1.0!
-
-        Dim DefaultCurve As X3DAUDIO_DISTANCE_CURVE
-        DefaultCurve.pPoints = VarPtr(DefaultCurvePoints(0))
-        DefaultCurve.PointCount = 2
-
         If pEmitter.pVolumeCurve = 0 Then
             pEmitter.pVolumeCurve = VarPtr(DefaultCurve)
         End If
