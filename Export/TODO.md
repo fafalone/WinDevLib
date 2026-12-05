@@ -16,11 +16,11 @@ wdAPIBluetooth.twin - COMPLETE
 wdAPICld.twin
 wdAPIComCtl.twin - COMPLETE
 wdAPICrypto.twin - COMPLETE
-wdAPIDbgHlp.twin
+wdAPIDbgHlp.twin - COMPLETE
 wdAPIFlt.twin - COMPLETE
 wdAPIHID.twin - COMPLETE
 wdAPIInterlocked.twin
-wdAPIKS.twin
+wdAPIKS.twin - COMPLETE
 wdAPINTKernel.twin - COMPLETE
 wdAPISdkddkver.twin
 wdAPISL.twin
@@ -28,7 +28,7 @@ wdAPIWFP.twin - COMPLETE
 wdAPIWIM.twin
 wdAPIWLAN.twin - COMPLETE
 wdAppModel.twin
-wdAppX.twin
+wdAppX.twin - COMPLETE
 wdBITS.twin - COMPLETE
 wdCodecAPI.twin
 wdCOM.twin - COMPLETE
@@ -47,9 +47,9 @@ wdDirectInput.twin - COMPLETE
 wdDirectManip.twin - COMPLETE
 wdDirectML.twin - COMPLETE
 wdDirectPlay.twin
-wdDirectShow.twin
+wdDirectShow.twin - COMPLETE
 wdDirectX.twin - COMPLETE
-wdDiskQuota.twin
+wdDiskQuota.twin - COMPLETE
 wdDMusic.twin
 wdDragDropConst.twin - COMPLETE
 wdDShowBDA.twin
@@ -58,9 +58,9 @@ wdDStorage.twin - COMPLETE
 wdDXVA.twin - COMPLETE
 wdETW.twin - COMPLETE
 wdExplorer.twin - COMPLETE
-wdFileHist.twin
+wdFileHist.twin - COMPLETE
 wdGDIP.twin - COMPLETE
-wdGL.twin
+wdGL.twin - COMPLETE
 wdGP.twin - COMPLETE
 wdHelpers.twin - COMPLETE
 wdICM.twin
@@ -69,7 +69,7 @@ wdIMAPI.twin
 wdImgUtil.twin
 wdInternet.twin - COMPLETE
 wdInterop.twin
-wdIOCTL.twin
+wdIOCTL.twin - COMPLETE
 wdLegacy.twin
 wdManipulations.twin - COMPLETE
 wdMF.twin - COMPLETE
@@ -92,19 +92,19 @@ wdShellObj.twin - COMPLETE
 wdShellUndoc.twin
 wdSpeech.twin
 wdSpellCheck.twin - COMPLETE
-wdSQL.twin
+wdSQL.twin - COMPLETE
 wdStaticWrappers.twin
-wdSyncMgr.twin
+wdSyncMgr.twin - COMPLETE
 wdTablet.twin
 wdTaskScheduler.twin - COMPLETE
 wdTelephony.twin
-wdTransactions.twin
+wdTransactions.twin - COMPLETE
 wdTypedef.twin - COMPLETE
 wdTypelib.twin - COMPLETE
 wdUIAnimation.twin
 wdUIRibbon.twin - COMPLETE
-wdUPNP.twin
-wdVDS.twin
+wdUPNP.twin - COMPLETE
+wdVDS.twin - COMPLETE
 wdVFW.twin
 wdWBEM.twin - COMPLETE
 wdWCN.twin
@@ -113,12 +113,12 @@ wdWebView2.twin - COMPLETE
 wdWIC.twin - COMPLETE
 wdWinML.twin - COMPLETE
 wdWinRTBase.twin
-wdWMDM.twin
+wdWMDM.twin - COMPLETE
 wdWPC.twin
 wdWSC.twin
 wdWsMan.twin
-wdWTS.twin
-wdXACT.twin
+wdWTS.twin - COMPLETE
+wdXACT.twin - COMPLETE
 wdXAudio.twin - COMPLETE
 wdXML.twin
 wdXPS.twin - COMPLETE
@@ -134,8 +134,11 @@ wdXPS.twin - COMPLETE
 
 - The driver command-access map macros (L4497–4718): BEGIN_WPD_COMMAND_ACCESS_MAP, END_WPD_COMMAND_ACCESS_MAP, WPD_COMMAND_ACCESS_ENTRY, WPD_COMMAND_ACCESS_PROPERTY_ENTRY, DECLARE_WPD_STANDARD_COMMAND_ACCESS_ENTRIES, DECLARE_IS_COMMAND_IN_WPD_COMMAND_ACCESS_MAP, IS_COMMAND_IN_WPD_COMMAND_ACCESS_MAP, DECLARE_VERIFY_WPD_COMMAND_ACCESS and VERIFY_WPD_COMMAND_ACCESS. They build static C++ tables and inline functions.
 
+- GLUnurbsObj and other alias-of-alias restoration
 
 - comsvcs.h
+
+- dshow macros from audit report
 
 - update webauthn
 
@@ -165,6 +168,8 @@ wdXPS.twin - COMPLETE
 
 - dsparse.h, ntdsapi.h, dsrole.h, dsquery.h
  
+- CDecl check: WTSEnableChildSessions, WTSIsChildSessionsEnabled and WTSGetChildSessionId
+   (headers omit WINAPI or similar, but almost certainly an error like 99% of these)
 
 - finish winsplp.h
 

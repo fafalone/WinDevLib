@@ -1,4 +1,40 @@
 
+**Update (v9.5.774, 05 Dec 2026):**
+- Add missing content from some fully completed features 
+- Add audevcod.h, DVDevCod.h (100%)
+- Add `memmove` helper, implemented as pure Emit() assembly
+- (API Standards, breaking change) IAMWstDecoder did not have a proper ByVal UDT version, only a No-ByVal-UDT version
+- (API Standards, breaking change) CREATE_VIRTUAL_DISK_PARAMETERS was approached inconsistently to all other union substitutions; instead of being a single arm of the union, it now defines a union substite array.
+- (Bug fix) dbghelp.h/imagehlp.h had architectural problems related to mapping x86A/x86W/x64A/x64W types; the entire file has been rewritten with numerous fixes and changes.
+- (Bug fix) Missing argument: glutJoystickFunc, IMemAllocator::GetBuffer
+- (Bug fix) Extra argument: SetVirtualDiskInformation, PrepareStreamingWave (x86 No-ByVal UDT branch)
+- (Bug fix) Missing method: ISyncMgrConflictResolveInfo
+- (Bug fix) Definition incorrect for x64: wglCopyContext, IPin::QueryId, MQRECEIVECALLBACK, ATA_PASS_THROUGH_EX, SCSI_PASS_THROUGH_BUFFERED
+- (Bug fix) Argument type incorrect: PFNGLPROGRAMNAMEDPARAMETER4FVNVPROC (glProgramNamedParameter4fvNV), glutInit, glutGetModeValues, SQL_POSITION_TO, SQL_LOCK_RECORD, SQL_REFRESH_RECORD, SQL_UPDATE_RECORD, SQL_DELETE_RECORD, SQL_ADD_RECORD, IDirectDrawMediaSampleAllocator::GetDirectDraw, IDirectDrawMediaSample::GetSurfaceAndReleaseLock, all IAMNetShowConfig booleans, IAMNetworkStatus::get_IsBroadcast, IAMExtendedErrorInfo::get_HasError, IAMNetShowPreroll::get_Preroll, IAMNetShowExProps::GetCodecInstalled, IAMVideoControl::GetMaxAvailableFrameRate, GetStorageDependencyInformation, WTS_PROCESS_INFO_EXA, WTSCLIENTA.ClientAddress, WTS_VALIDATION_INFORMATIONW.License/.HardwareId, MQRECEIVECALLBACK
+- (Bug fix) Argument should be ByRef: IReferenceClock::GetTime, ICaptureGraphBuilder[2]::ControlStream, IMediaSample::Get[Media]Time/Set[Media]Time, IMemAllocator::GetBuffer, IMediaStreamFilter::ReferenceTimeToStreamTime/GetCurrentStreamTime, IAMMediaTypeSample::GetTime/SetTime, all IAMNetShowConfig get_ booleans, IAMNetworkStatus::get_IsBroadcast, IAMExtendedErrorInfo::get_HasError, IAMNetShowPreroll::get_Preroll, IAMNetShowExProps::GetCodecInstalled
+- (Bug fix) Argument should be ByVal: IAMNetShowExProps::GetCodecInstalled, IMemInputPin::NotifyAllocator, SetVirtualDiskMetadata, WTSSetListenerSecurity[A,W]
+- (Bug fix) Double indirection should be ByRef LongPtr: IEncoderAPI::GetParameterValues, IAMStreamConfig::GetFormat/GetStreamCaps, IAMMediaTypeSample::GetMediaType, IMixerOCX::GetStatus, IVdsDrive::QueryExtents
+- (Bug fix) Value incorrect: IID_IFilterInfo, IID_IAMChannelInfo, CLSID_CameraUIControl, a number of FHCFG_E_* consts, all STORAGE_MEDIA_TYPE values, WMDM_MAXLEN_PROPERTYNAME
+- (Bug fix) Name typo: IID_ICameraUIControl (was _II), AM_AC3_DIALOGUE_LEVE[L], IDiskQuotaUser::GetQuotaThreshold (was GetQuotaThreashold), WTSINFOA.OutgoingCompressedBytes (should by By; error in SDK), IKsPropertySet.QuerySupport[ed], KS_SIZE_MPEGVIDEOINFO2 (was KS_SIZE_MPEG1VIDEOINFO2)
+- (Bug fix) AMExtendedSeekingCapabilities for some reason had e.g. CanSeek for AM_EXSEEK_CANSEEK, and 'None' which should have been generally disallowed.
+- (Bug fix) Extra member: CREATE_VIRTUAL_DISK_PARAMETERS_V1
+- (Bug fix) Union substitute padding incorrect: RAW_SCSI_VIRTUAL_DISK_PARAMETERS, PARTITION_INFORMATION_EX_MBR
+- (Bug fix) Union substitute array size incorrect: PROTOCOLCOUNTERS, WMDM_PROP_DESC, KS_VIDEOINFO, PARTITION_INFORMATION_EX, SET_PARTITION_INFORMATION_EX, PANEL_QUERY_BRIGHTNESS_RANGES
+- (Bug fix) Union substitute array should use different type for alignment: GNSS_AGNSS_INJECT
+- (Bug fix) SURFACE_VIRTUAL_DISK_VERSION was defined as a constant instead of an enum (invalid syntax)
+- (Bug fix) Coding error: XMA2FillFormatEx, XACT3DCalculate, PrepareStreamingWave, DEFINE_KSPROPERTY_ITEM
+- (Bug fix) Most WTS ANSI types cannot use String as they are externally allocated
+- (Bug fix) Incorrect DispId: IUPnPDevice.FriendlyName/IconUrl/Services
+- (Bug fix) Methods out of order: IKsPropertySet
+- (Bug fix) KSDATAFORMAT/KSDATARANGE have an alignment LongLong as a union arm, but with the inlined types it would be a major downgrade to shift to an array substitute, so for now manual padding has been inserted into all the types that inline these.
+- (Bug fix) MF_MDL_SHARED_PAYLOAD_KEY EUS member coding error
+- (Bug fix) Use of tag instead of name: KS_MPEGAUDIOINFO (was KS_MPEAUDIOINFO)
+- (Bug fix) DISK_DETECTION_INFO, the union was actually of a single struct so both members are now included instead of a substitute array
+- (Bug fix) PANEL_SET_BRIGHTNESS is a similar situation as the previous item; the other non-struct union member was added as a EUS block (Experimental Union Substitution)
+- (Bug fix) Member type incorrect: NVMEIdentifyStruct
+- (Bug fix) DRIVEATTRIBUTE should have [PackingAlignment(1)]
+
+
 **Update (v9.5.772, 27 Nov 2026):**
 - Add missing content from some fully completed features 
 - (API Standards, breaking change) DML_BINDING_TABLE_DESC and IBackgroundCopyFile5::SetProperty should not have used primitives in place of structs containing only those primitives
