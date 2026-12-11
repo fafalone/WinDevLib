@@ -7,30 +7,30 @@ WinDevLib is currently in the process of having AI do a full bugs audit
 file by file, this lists all files and whether it has been audited yet:
 ```
 wdAccessible.twin - COMPLETE
-wdActiveIMM.twin
-wdAD.twin
-wdAMSI.twin
+wdActiveIMM.twin - COMPLETE
+wdAD.twin - COMPLETE
+wdAMSI.twin - COMPLETE
 wdAPI.twin - COMPLETE
 wdAPIBio.twin - COMPLETE
 wdAPIBluetooth.twin - COMPLETE
-wdAPICld.twin
+wdAPICld.twin - COMPLETE
 wdAPIComCtl.twin - COMPLETE
 wdAPICrypto.twin - COMPLETE
 wdAPIDbgHlp.twin - COMPLETE
 wdAPIFlt.twin - COMPLETE
 wdAPIHID.twin - COMPLETE
-wdAPIInterlocked.twin
+wdAPIInterlocked.twin - COMPLETE
 wdAPIKS.twin - COMPLETE
 wdAPINTKernel.twin - COMPLETE
-wdAPISdkddkver.twin
-wdAPISL.twin
+wdAPISdkddkver.twin - COMPLETE
+wdAPISL.twin - COMPLETE
 wdAPIWFP.twin - COMPLETE
-wdAPIWIM.twin
+wdAPIWIM.twin - COMPLETE
 wdAPIWLAN.twin - COMPLETE
-wdAppModel.twin
+wdAppModel.twin - COMPLETE
 wdAppX.twin - COMPLETE
 wdBITS.twin - COMPLETE
-wdCodecAPI.twin
+wdCodecAPI.twin - COMPLETE
 wdCOM.twin - COMPLETE
 wdCoreAudio.twin - COMPLETE
 wdCredProv.twin - COMPLETE
@@ -40,19 +40,19 @@ wdD3D12Video.twin - COMPLETE
 wdD3D8.twin - COMPLETE
 wdD3D9.twin - COMPLETE
 wdDefs.twin - COMPLETE
-wdDeprecated.twin
+wdDeprecated.twin - COMPLETE
 wdDevices.twin - COMPLETE
 wdDirectDraw.twin - COMPLETE
 wdDirectInput.twin - COMPLETE
 wdDirectManip.twin - COMPLETE
 wdDirectML.twin - COMPLETE
-wdDirectPlay.twin
+wdDirectPlay.twin - COMPLETE
 wdDirectShow.twin - COMPLETE
 wdDirectX.twin - COMPLETE
 wdDiskQuota.twin - COMPLETE
-wdDMusic.twin
+wdDMusic.twin - COMPLETE
 wdDragDropConst.twin - COMPLETE
-wdDShowBDA.twin
+wdDShowBDA.twin - COMPLETE
 wdDSound.twin - COMPLETE
 wdDStorage.twin - COMPLETE
 wdDXVA.twin - COMPLETE
@@ -63,64 +63,64 @@ wdGDIP.twin - COMPLETE
 wdGL.twin - COMPLETE
 wdGP.twin - COMPLETE
 wdHelpers.twin - COMPLETE
-wdICM.twin
+wdICM.twin - COMPLETE
 wdIID.twin - COMPLETE
-wdIMAPI.twin
-wdImgUtil.twin
+wdIMAPI.twin - COMPLETE
+wdImgUtil.twin - COMPLETE
 wdInternet.twin - COMPLETE
-wdInterop.twin
+wdInterop.twin - COMPLETE
 wdIOCTL.twin - COMPLETE
-wdLegacy.twin
+wdLegacy.twin - COMPLETE
 wdManipulations.twin - COMPLETE
 wdMF.twin - COMPLETE
-wdMIME.twin
-wdMSIME.twin
+wdMIME.twin - COMPLETE
+wdMSIME.twin - COMPLETE
 wdNetcon.twin - COMPLETE
 wdOLE.twin - COMPLETE
 wdOPC.twin - COMPLETE
-wdPhotoAcq.twin
+wdPhotoAcq.twin - COMPLETE
 wdPKEY.twin - COMPLETE
 wdPrintNotify.twin - COMPLETE
 wdRadio.twin - COMPLETE
 wdRTWorkQ.twin - COMPLETE
-wdScript.twin
+wdScript.twin - COMPLETE
 wdSearch.twin - COMPLETE
 wdSecurity.twin - COMPLETE
 wdSensors.twin - COMPLETE
 wdShellCore.twin - COMPLETE
 wdShellObj.twin - COMPLETE
-wdShellUndoc.twin
-wdSpeech.twin
+wdShellUndoc.twin - COMPLETE
+wdSpeech.twin - COMPLETE
 wdSpellCheck.twin - COMPLETE
 wdSQL.twin - COMPLETE
-wdStaticWrappers.twin
+wdStaticWrappers.twin - COMPLETE
 wdSyncMgr.twin - COMPLETE
-wdTablet.twin
+wdTablet.twin - COMPLETE
 wdTaskScheduler.twin - COMPLETE
-wdTelephony.twin
+wdTelephony.twin - COMPLETE
 wdTransactions.twin - COMPLETE
 wdTypedef.twin - COMPLETE
 wdTypelib.twin - COMPLETE
-wdUIAnimation.twin
+wdUIAnimation.twin - COMPLETE
 wdUIRibbon.twin - COMPLETE
 wdUPNP.twin - COMPLETE
 wdVDS.twin - COMPLETE
-wdVFW.twin
+wdVFW.twin - COMPLETE
 wdWBEM.twin - COMPLETE
-wdWCN.twin
+wdWCN.twin - COMPLETE
 wdWebservices.twin
 wdWebView2.twin - COMPLETE
 wdWIC.twin - COMPLETE
 wdWinML.twin - COMPLETE
-wdWinRTBase.twin
+wdWinRTBase.twin - COMPLETE
 wdWMDM.twin - COMPLETE
-wdWPC.twin
-wdWSC.twin
-wdWsMan.twin
+wdWPC.twin - COMPLETE
+wdWSC.twin - COMPLETE
+wdWsMan.twin - COMPLETE
 wdWTS.twin - COMPLETE
 wdXACT.twin - COMPLETE
 wdXAudio.twin - COMPLETE
-wdXML.twin
+wdXML.twin - COMPLETE
 wdXPS.twin - COMPLETE
 ```
 
@@ -183,11 +183,13 @@ wdXPS.twin - COMPLETE
 
 - When Implements for [PreserveSig] is supported, uncomment attr on IAdviseSink[2,Ex], IDWriteFontDownloadListener
 
-- When ByVal for SAFEARRAY is supported, change wdAccessible and wdTaskScheduler types (search "* As ") 
+- When ByVal for SAFEARRAY is supported, change wdAccessible, wdTabet and wdTaskScheduler types (search "* As ") 
 
 - IN6_IS_ADDR_ inlined funcs in ws2ipdef.h
 
 - Change SHCOLUMN* wsz arguments to Integer when Integer()<->String is fixed.
+
+- Updated Interlocked with missing content from audit (note: InterlockedExchangeAdd16, InterlockedCompareExchange8 likely outside scope)
 
 - Non-inlined d3dx math APIs
 
@@ -196,13 +198,9 @@ wdXPS.twin - COMPLETE
 
 - Verify dinput static lib replacements
 
-- copy  new NT sync APIs to tbKMode.
+- copy  new NT APIs to tbKMode.
 
 - Variant/PROPVARIANT overloads / As Any to overload, pending tB bug fix
-
-- Finish DirectShow (now 98% done)
- 
-- Verify new xaudio2 and helper math functions
 
 - Finish D2D1 helper class pending overload class bug fix
  
@@ -341,7 +339,7 @@ Verified 100% basic coverage (for SDK 10.0.22621.0 minimum, most for 10.0.26100.
     gnssdriver.h, winsnmp.h, certbcli.h,mmreg.h,tvout.h,dhcpsapi.h,ksmedia.h,ks.h,diskguid.h,xmllite.h,xmllite.idl,cryptxml.h,cryptdlg.h,
     xpsdigitalsignature.h, xpsdigitalsignature.idl, xpsobjectmodel.h, xpsobjectmodel.idl, xpsobjectmodel_1.h, xpsobjectmodel_1.idl, xpsobjectmodel_2.h, xpsobjectmodel_2.idl,prntvpt.h,
     mfapi.h, mfcaptureengine.h, mfcaptureengine.idl, mfcontentdecryptionmodule.h, mfcontentdecryptionmodule.idl, mfd3d12.h,mfd3d12.idl,mferror.h, 
-    appmodel.h,minappmodel.h,regstr.h,MSStkPPg.h,processmodel.h,profileapi.h,ctxcall.h,ctxcall.idl,
+    appmodel.h,minappmodel.h,regstr.h,MSStkPPg.h,processmodel.h,profileapi.h,ctxcall.h,ctxcall.idl,sapi.h,sapi.idl,sperror.h
     
 Coverage in the 90%+ range  winbase.h, oleidl.h, oaidl.h, ocidl.h, ocidl.idl, ,objidl.h,objidl.idl,presentation.h,ScrnSave.h
 
