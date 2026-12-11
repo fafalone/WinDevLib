@@ -40,16 +40,7 @@ End Interface
 
 [InterfaceId("2D3629F7-813D-4939-8508-F05C6B75FD97")]
 [OleAutomation(False)]
-Interface IDirectMusic8 Extends IUnknown
-    Sub EnumPort(ByVal dwIndex As Long, ByRef pPortCaps As DMUS_PORTCAPS)
-    Sub CreateMusicBuffer(ByRef pBufferDesc As DMUS_BUFFERDESC, ByRef ppBuffer As IDirectMusicBuffer, ByVal pUnkOuter As IUnknown)
-    Sub CreatePort(ByRef rclsidPort As UUID, ByRef pPortParams As DMUS_PORTPARAMS, ByRef ppPort As IDirectMusicPort, ByVal pUnkOuter As IUnknown)
-    Sub EnumMasterClock(ByVal dwIndex As Long, ByRef lpClockInfo As DMUS_CLOCKINFO)
-    Sub GetMasterClock(ByRef pguidClock As UUID, ByRef ppReferenceClock As IReferenceClock)
-    Sub SetMasterClock(ByRef rguidClock As UUID)
-    Sub Activate(ByVal fEnable As BOOL)
-    Sub GetDefaultPort(ByRef pguidPort As UUID)
-    Sub SetDirectSound(ByVal pDirectSound As IDirectSound, ByVal hWnd As LongPtr)
+Interface IDirectMusic8 Extends IDirectMusic
     Sub SetExternalMasterClock(ByVal pClock As IReferenceClock)
 End Interface
 
@@ -738,6 +729,15 @@ Public Const DLS_CDL_NOT  = &H000F /* X = !X */
 Public Const DLS_CDL_CONST  = &H0010 /* 32-bit constant */
 Public Const DLS_CDL_QUERY  = &H0011 /* 32-bit value returned from query */
 Public Const DLS_CDL_QUERYSUPPORTED  = &H0012 /* Test to see if query is supported by synth */
+/*
+Loop and release
+*/
+Public Const WLOOP_TYPE_RELEASE = 1
+
+/*
+WaveLink chunk <wlnk-ck>
+*/
+Public Const F_WAVELINK_MULTICHANNEL = &H0002
 
 Public Function DLSID_GMInHardware() As UUID
 Static iid As UUID
@@ -2429,7 +2429,7 @@ Public Enum DMUS_SEGF_FLAGS
 	DMUS_SEGF_AUTOTRANSITION = 1& << 20 ' 0x100000 Compose and play a transition segment, using the transition template. */
 	DMUS_SEGF_AFTERQUEUETIME = 1& << 21 ' 0x200000 Make sure to play after the queue time. This is default for primary segments */
 	DMUS_SEGF_AFTERLATENCYTIME = 1& << 22 ' 0x400000 Make sure to play after the latency time. This is true for all segments, so this is a nop */
-	DMUS_SEGF_SEGMENTEND& = 1 << 23 ' 0x800000 Play at the next end of segment. */
+	DMUS_SEGF_SEGMENTEND = 1& << 23 ' 0x800000 Play at the next end of segment. */
 	DMUS_SEGF_MARKER = 1& << 24 ' 0x1000000 Play at next marker in the primary segment. If there are no markers, default to any other resolution requests. */
 	DMUS_SEGF_TIMESIG_ALWAYS = 1& << 25 ' 0x2000000 Even if there is no primary segment, align start time with current time signature. */
 	DMUS_SEGF_USE_AUDIOPATH = 1& << 26 ' 0x4000000 Uses the audio path that is embedded in the segment. */
@@ -3257,8 +3257,8 @@ End Function
 
 Public Type DMUS_VARIATIONS_PARAM
 	dwPChannelsUsed As Long '/* number of PChannels in use */
-	padwPChannels As Long  ' array of PChannels in use
-	padwVariations As Long '* array of variations in effect for each PChannel */
+	padwPChannels As LongPtr  ' array of PChannels in use
+	padwVariations As LongPtr '* array of variations in effect for each PChannel */
 End Type
 
 Public Function GUID_DownloadToAudioPath() As UUID
@@ -3727,7 +3727,7 @@ Public Enum DMusicPatternFlags
 	DMUS_PATTERNF_PERSIST_CONTROL = &H1
 End Enum
 
-Public Enum enumDMUS_VARIATIONT_TYPES
+Public Enum DMUS_VARIATIONT_TYPES
 	DMUS_VARIATIONT_SEQUENTIAL = 0 ' Play sequential starting with variation 1. */
 	DMUS_VARIATIONT_RANDOM = 1 ' Play randomly. */
 	DMUS_VARIATIONT_RANDOM_START = 2 ' Play sequential starting with a random variation. */
@@ -3735,7 +3735,7 @@ Public Enum enumDMUS_VARIATIONT_TYPES
 	DMUS_VARIATIONT_RANDOM_ROW = 4 ' Play randomly as a row: don't repeat any variation until all have played. */
 End Enum
 
-Public Enum enumDMUS_EMBELLISHT_TYPES
+Public Enum DMUS_EMBELLISHT_TYPES
 	DMUS_EMBELLISHT_NORMAL = 0
 	DMUS_EMBELLISHT_FILL = 1
 	DMUS_EMBELLISHT_BREAK = 2
@@ -3879,7 +3879,7 @@ End Type
 
 Public Const DMUS_FOURCC_PATTERN_FORM = &H54504d44 ' mmioFOURCC('D','M','P','T')
                             
-Public Enum enumDMUS_PATTERNT_TYPES
+Public Enum DMUS_PATTERNT_TYPES
 	DMUS_PATTERNT_RANDOM = 0 '* Play randomly. (dx7 behavior) */
 	DMUS_PATTERNT_REPEAT = 1 '* Repeat last pattern. */
 	DMUS_PATTERNT_SEQUENTIAL = 2 '* Play sequential starting with first matching pattern. */
@@ -4038,12 +4038,13 @@ Public Type DMUS_IO_WAVE_HEADER
 	dwFlags As Long '* Various flags, including whether this is a streaming wave and whether it can be invalidated. */
 End Type
 
-Public Const DMUS_FOURCC_WAVETRACK_LIST = &H74766177
-Public Const DMUS_FOURCC_WAVEPART_LIST = &H70766177
-Public Const DMUS_FOURCC_WAVEPART_CHUNK = &H68706177
-Public Const DMUS_FOURCC_WAVEITEM_LIST = &H69766177
-Public Const DMUS_FOURCC_WAVE_LIST = &H65766177
-Public Const DMUS_FOURCC_WAVEITEM_CHUNK = &H68696177
+Public Const DMUS_FOURCC_WAVETRACK_LIST = &H74766177   ' mmioFOURCC('w','a','v','t')
+Public Const DMUS_FOURCC_WAVETRACK_CHUNK = &H68746177  ' mmioFOURCC('w','a','t','h')
+Public Const DMUS_FOURCC_WAVEPART_LIST = &H70766177    ' mmioFOURCC('w','a','v','p')
+Public Const DMUS_FOURCC_WAVEPART_CHUNK = &H68706177   ' mmioFOURCC('w','a','p','h')
+Public Const DMUS_FOURCC_WAVEITEM_LIST = &H69766177    ' mmioFOURCC('w','a','v','i')
+Public Const DMUS_FOURCC_WAVE_LIST = &H65766177        ' mmioFOURCC('w','a','v','e')
+Public Const DMUS_FOURCC_WAVEITEM_CHUNK = &H68696177   ' mmioFOURCC('w','a','i','h')
 
 Public Enum DMusicIoWaveTrackFlags
 	/* This flag is included in DMUS_IO_WAVE_TRACK_HEADER.dwFlags.  If set, the track will get its 
@@ -4131,7 +4132,7 @@ Public Type DMUS_IO_SEGMENT_HEADER
 	dwResolution As Long '* Default resolution. */
 	'* Following added for DX8: */
 	rtLength As REFERENCE_TIME '* Length, in reference time (overrides music time length.) */
-	DMusicIoSegFlags As Long
+	dwFlags As DMusicIoSegFlags
 	dwReserved As Long '* Reserved. */
 	'* Added for DX9. */
 	rtLoopStart As REFERENCE_TIME '* Clock time loop start. */

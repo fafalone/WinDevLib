@@ -55,7 +55,8 @@ Interface IDsDisplaySpecifier Extends IUnknown
     Sub GetFriendlyAttributeName(ByVal pszObjectClass As LongPtr, ByVal pszAttributeName As LongPtr, ByVal pszBuffer As LongPtr, ByVal cchBuffer As Long)
     [PreserveSig]
     Function IsClassContainer(ByVal pszObjectClass As LongPtr, ByVal pszADsPath As LongPtr, ByVal dwFlags As DsDisplaySpecifierClassContFlags) As BOOL
-    Sub GetClassCreationInfo(ByVal pszObjectClass As LongPtr, ppdscci As Any)
+    Sub GetClassCreationInfo(ByVal pszObjectClass As LongPtr, ppdscci As LongPtr)
+    ' TODO WDL_NO_DELEGATES LPDSENUMATTRIBUTES
     Sub EnumClassAttributes(ByVal pszObjectClass As LongPtr, ByVal pcbEnum As LongPtr, ByVal lParam As LongPtr)
     [PreserveSig]
     Function GetAttributeADsType(ByVal pszAttributeName As LongPtr) As ADSTYPE
@@ -64,7 +65,7 @@ End Interface
 
 'DSAdmin.h
 'Note: activeds.tlb is already mostly tB-compatible and won't be duplicated
-'  in this project. Use compiler switch ADS_DEFINED to indicate you've added
+'  in this project. Use compiler switch WDL_ADS_DEFINED to indicate you've added
 '  a reference to that.
 
 #If WDL_ADS_DEFINED Then
@@ -78,7 +79,7 @@ End Interface
 [InterfaceId("F2573587-E6FC-11d2-82AF-00C04F68928B")]
 [OleAutomation(False)]
 Interface IDsAdminNewObj Extends IUnknown
-    Sub SetButtons(ByVal nCurrIndex As Long, ByVal bValid As Boolean)
+    Sub SetButtons(ByVal nCurrIndex As Long, ByVal bValid As BOOL)
     Sub GetPageCounts(ByRef pnTotal As Long, ByRef pnStartIndex As Long)
 End Interface
 
@@ -132,7 +133,7 @@ Static iid As UUID
  CLSID_DsObjectPicker = iid
 End Function
 Public Function IID_IDsObjectPicker() As UUID
-'{0c87e64e-3b7b-11d2-b9e0-00c04fd8dbf7}
+'{0c87e64e-3b7a-11d2-b9e0-00c04fd8dbf7}
 Static iid As UUID
  If (iid.Data1 = 0) Then Call DEFINE_UUID(iid, &H0c87e64e, CInt(&H3b7a), CInt(&H11d2), &Hb9, &He0, &H00, &Hc0, &H4f, &Hd8, &Hdb, &Hf7)
  IID_IDsObjectPicker = iid
@@ -269,6 +270,7 @@ Public Type DS_SELECTION
     flScopeType As DSOPScopeTypes
 End Type
 
+[Description("WARNING: Buffer used in place of variable C-style array.")]
 Public Type DS_SELECTION_LIST
     cItems As Long
     cFetchedAttributes As Long
@@ -327,6 +329,7 @@ Public Enum DsObjectProviderFlags
     DSPROVIDER_ADVANCED = &H00000010  ' = 1 => advanced mode
     DSPROVIDER_AD_LDS = &H00000020  ' = 1 => talking to an AD LDS instance
 End Enum
+Public Const CFSTR_DSOBJECTNAMES = "DsObjectNames"
 Public Type DSOBJECT
     dwFlags As DsObjectFlags ' item flags
     dwProviderFlags As DsObjectProviderFlags ' flags for item provider
@@ -376,25 +379,27 @@ Public Type DSPROPERTYPAGEINFO
 End Type
 
 Public Enum DBDTF_ReturnFlags
-    DBDTF_RETURNFQDN = &H00000001  ' if not set, pszNCName will be blank
-    DBDTF_RETURNMIXEDDOMAINS = &H00000002  ' set it if you want downlevel trust domains too
-    DBDTF_RETURNEXTERNAL = &H00000004  ' set it if you want external trust domains too
-    DBDTF_RETURNINBOUND = &H00000008  ' set it if you want trusting domains
-    DBDTF_RETURNINOUTBOUND = &H00000010  ' set it if you want both trusted and trusting domains
+    DBDTF_RETURNFQDN = &H00000001           ' if not set, pszNCName will be blank
+    DBDTF_RETURNMIXEDDOMAINS = &H00000002   ' set it if you want downlevel trust domains too
+    DBDTF_RETURNEXTERNAL = &H00000004       ' set it if you want external trust domains too
+    DBDTF_RETURNINBOUND = &H00000008        ' set it if you want trusting domains
+    DBDTF_RETURNINOUTBOUND = &H00000010     ' set it if you want both trusted and trusting domains
 End Enum
     
 Public Type DOMAINDESC
-    pszName As LongPtr ' domain name (if no dns, use netbios)
-    pszPath As LongPtr ' set to blank
-    pszNCName As LongPtr ' FQDN, e.g.,DC=mydomain,DC=microsoft,DC=com
-    pszTrustParent As LongPtr ' parent domain name (if no dns, use netbios)
-    pszObjectClass As LongPtr ' Object class of the domain object referenced
-    ulFlags As Long ' Flags, from DS_TRUSTED_DOMAINS.Flags
-    fDownLevel As BOOL ' == 1 if downlevel domain
-    pdChildList As LongPtr 'struct _DOMAINDESC* ' Children of this node
-    pdNextSibling As LongPtr 'struct _DOMAINDESC* ' Siblings of this node            
+    pszName As LongPtr          ' domain name (if no dns, use netbios)
+    pszPath As LongPtr          ' set to blank
+    pszNCName As LongPtr        ' FQDN, e.g.,DC=mydomain,DC=microsoft,DC=com
+    pszTrustParent As LongPtr   ' parent domain name (if no dns, use netbios)
+    pszObjectClass As LongPtr   ' Object class of the domain object referenced
+    ulFlags As Long             ' Flags, from DS_TRUSTED_DOMAINS.Flags
+    fDownLevel As BOOL          ' == 1 if downlevel domain
+    pdChildList As LongPtr      'struct _DOMAINDESC* ' Children of this node
+    pdNextSibling As LongPtr    'struct _DOMAINDESC* ' Siblings of this node            
 End Type
 
+
+[Description("WARNING: Buffer used in place of variable C-style array.")]
 Public Type DOMAIN_TREE
     dsSize As Long
     dwCount As Long
@@ -402,16 +407,16 @@ Public Type DOMAIN_TREE
 End Type
 
 Public Enum DsDisplaySpecifierSetServerFlags
-    DSSSF_SIMPLEAUTHENTICATE = &H00000001  ' = 1 => don't use secure authentication to DS
-    DSSSF_DONTSIGNSEAL = &H00000002  ' = 1 => don't use sign+seal when opening objects in the DS
-    DSSSF_DSAVAILABLE = &H80000000  ' = 1 => ignore DS available checks
+    DSSSF_SIMPLEAUTHENTICATE = &H00000001   ' = 1 => don't use secure authentication to DS
+    DSSSF_DONTSIGNSEAL = &H00000002         ' = 1 => don't use sign+seal when opening objects in the DS
+    DSSSF_DSAVAILABLE = &H80000000          ' = 1 => ignore DS available checks
 End Enum
 Public Enum DsDisplaySpecifierIconLocFlags
-    DSGIF_ISNORMAL = &H0000000  ' = icon is in normal state (default)
-    DSGIF_ISOPEN = &H0000001  ' = icon is in open state
-    DSGIF_ISDISABLED = &H0000002  ' = icon is in a disabled state
+    DSGIF_ISNORMAL = &H0000000            ' = icon is in normal state (default)
+    DSGIF_ISOPEN = &H0000001              ' = icon is in open state
+    DSGIF_ISDISABLED = &H0000002          ' = icon is in a disabled state
     DSGIF_ISMASK = &H000000f
-    DSGIF_GETDEFAULTICON = &H0000010  ' = 1 => if no icon then get default (from shell32.dll)
+    DSGIF_GETDEFAULTICON = &H0000010      ' = 1 => if no icon then get default (from shell32.dll)
     DSGIF_DEFAULTISCONTAINER = &H0000020  ' = 1 => if returning default icon, return it as a container
 End Enum
 Public Enum DsDisplaySpecifierClassContFlags
@@ -420,13 +425,17 @@ End Enum
 Public Enum DsDisplaySpecifierEnumClassFlags
     DSECAF_NOTLISTED = &H1
 End Enum
-Public Enum DsDisplaySpecifiderClassCIFlags
+
+Public Delegate Function DSENUMATTRIBUTES (ByVal lParam As LongPtr, ByVal pszAttributeName As LongPtr, ByVal pszDisplayName As LongPtr, ByVal dwFlags As Long) As Long
+
+Public Enum DsDisplaySpecifierClassCIFlags
     DSCCIF_HASWIZARDDIALOG = &H00000001  ' = 1 => return the wizard dialog CLSID
     DSCCIF_HASWIZARDPRIMARYPAGE = &H00000002  ' = 1 => returning a primary wizard dlg CLSID
 End Enum
 
+[Description("WARNING: Buffer substituted for variable C-style array.")]
 Public Type DSCLASSCREATIONINFO
-    dwFlags As DsDisplaySpecifiderClassCIFlags
+    dwFlags As DsDisplaySpecifierClassCIFlags
     clsidWizardDialog As UUID
     clsidWizardPrimaryPage As UUID
     cWizardExtensions As Long ' how many extension CLSIDs?
@@ -434,55 +443,56 @@ Public Type DSCLASSCREATIONINFO
 End Type
 
 Public Enum DsBrowseInfoFlags
-    DSBI_NOBUTTONS = &H00000001  ' NOT TVS_HASBUTTONS
-    DSBI_NOLINES = &H00000002  ' NOT TVS_HASLINES
-    DSBI_NOLINESATROOT = &H00000004  ' NOT TVS_LINESATROOT
-    DSBI_CHECKBOXES = &H00000100  ' TVS_CHECKBOXES
-    DSBI_NOROOT = &H00010000  ' don't include pszRoot in tree (its children become top level nodes)
-    DSBI_INCLUDEHIDDEN = &H00020000  ' display hidden objects
-    DSBI_EXPANDONOPEN = &H00040000  ' expand to the path specified in pszPath when opening the dialog
-    DSBI_ENTIREDIRECTORY = &H00090000  ' browse the entire directory (defaults to having DSBI_NOROOT set)
-    DSBI_RETURN_FORMAT = &H00100000  ' dwReturnFormat field is valid
-    DSBI_HASCREDENTIALS = &H00200000  ' pUserName & pPassword are valid
-    DSBI_IGNORETREATASLEAF = &H00400000  ' ignore the treat as leaf flag when calling IsClassContainer
-    DSBI_SIMPLEAUTHENTICATE = &H00800000  ' don't use secure authentication to DS
-    DSBI_RETURNOBJECTCLASS = &H01000000  ' return object class of selected object
-    DSBI_DONTSIGNSEAL = &H02000000  ' don't sign+seal communication with DS
+    DSBI_NOBUTTONS = &H00000001             ' NOT TVS_HASBUTTONS
+    DSBI_NOLINES = &H00000002               ' NOT TVS_HASLINES
+    DSBI_NOLINESATROOT = &H00000004         ' NOT TVS_LINESATROOT
+    DSBI_CHECKBOXES = &H00000100            ' TVS_CHECKBOXES
+    DSBI_NOROOT = &H00010000                ' don't include pszRoot in tree (its children become top level nodes)
+    DSBI_INCLUDEHIDDEN = &H00020000         ' display hidden objects
+    DSBI_EXPANDONOPEN = &H00040000          ' expand to the path specified in pszPath when opening the dialog
+    DSBI_ENTIREDIRECTORY = &H00090000       ' browse the entire directory (defaults to having DSBI_NOROOT set)
+    DSBI_RETURN_FORMAT = &H00100000         ' dwReturnFormat field is valid
+    DSBI_HASCREDENTIALS = &H00200000        ' pUserName & pPassword are valid
+    DSBI_IGNORETREATASLEAF = &H00400000     ' ignore the treat as leaf flag when calling IsClassContainer
+    DSBI_SIMPLEAUTHENTICATE = &H00800000    ' don't use secure authentication to DS
+    DSBI_RETURNOBJECTCLASS = &H01000000     ' return object class of selected object
+    DSBI_DONTSIGNSEAL = &H02000000          ' don't sign+seal communication with DS
 End Enum
 Public Type DSBROWSEINFOA
-    cbStruct As Long ' size of structure in bytes
-    hwndOwner As LongPtr ' dialog owner
-    pszCaption As String ' dialog caption text (can be NULL)
-    pszTitle As String ' displayed above the tree view control (can be NULL)
-    pszRoot As String ' ADS path to root (NULL == root of DS namespace)
-    pszPath As String ' [in/out] initial selection & returned path (required)
-    cchPath As Long ' size of pszPath buffer in characters
+    cbStruct As Long                    ' size of structure in bytes
+    hwndOwner As LongPtr                ' dialog owner
+    pszCaption As String                ' dialog caption text (can be NULL)
+    pszTitle As String                  ' displayed above the tree view control (can be NULL)
+    pszRoot As LongPtr                  ' ADS path to root (NULL == root of DS namespace)
+    pszPath As LongPtr                  ' [in/out] initial selection & returned path (required)
+    cchPath As Long                     ' size of pszPath buffer in characters
     dwFlags As DsBrowseInfoFlags
-    pfnCallback As LongPtr 'BFFCALLBACK ' callback function (see SHBrowseForFolder)
-    lParam As LongPtr ' passed to pfnCallback as lpUserData
-    dwReturnFormat As ADS_FORMAT_ENUM ' ADS_FORMAT_* (default is ADS_FORMAT_X500_NO_SERVER)
-    pUserName As String ' Username and Password to authenticate against DS with  
-    pPassword As String
-    pszObjectClass As String ' UNICODE string for the object class
+    pfnCallback As LongPtr              'BFFCALLBACK ' callback function (see SHBrowseForFolder)
+    lParam As LongPtr                   ' passed to pfnCallback as lpUserData
+    dwReturnFormat As ADS_FORMAT_ENUM   ' ADS_FORMAT_* (default is ADS_FORMAT_X500_NO_SERVER)
+    pUserName As LongPtr                ' Username and Password to authenticate against DS with  
+    pPassword As LongPtr
+    pszObjectClass As LongPtr           ' UNICODE string for the object class
     cchObjectClass As Long
 End Type
 Public Type DSBROWSEINFOW
-    cbStruct As Long ' size of structure in bytes
-    hwndOwner As LongPtr ' dialog owner
-    pszCaption As LongPtr ' dialog caption text (can be NULL)
-    pszTitle As LongPtr ' displayed above the tree view control (can be NULL)
-    pszRoot As LongPtr ' ADS path to root (NULL == root of DS namespace)
-    pszPath As LongPtr ' [in/out] initial selection & returned path (required)
-    cchPath As Long ' size of pszPath buffer in characters
+    cbStruct As Long                    ' size of structure in bytes
+    hwndOwner As LongPtr                ' dialog owner
+    pszCaption As LongPtr               ' dialog caption text (can be NULL)
+    pszTitle As LongPtr                 ' displayed above the tree view control (can be NULL)
+    pszRoot As LongPtr                  ' ADS path to root (NULL == root of DS namespace)
+    pszPath As LongPtr                  ' [in/out] initial selection & returned path (required)
+    cchPath As Long                     ' size of pszPath buffer in characters
     dwFlags As DsBrowseInfoFlags
-    pfnCallback As LongPtr 'BFFCALLBACK ' callback function (see SHBrowseForFolder)
-    lParam As LongPtr ' passed to pfnCallback as lpUserData
-    dwReturnFormat As ADS_FORMAT_ENUM ' ADS_FORMAT_* (default is ADS_FORMAT_X500_NO_SERVER)
-    pUserName As LongPtr ' Username and Password to authenticate against DS with  
+    pfnCallback As LongPtr              'BFFCALLBACK ' callback function (see SHBrowseForFolder)
+    lParam As LongPtr                   ' passed to pfnCallback as lpUserData
+    dwReturnFormat As ADS_FORMAT_ENUM   ' ADS_FORMAT_* (default is ADS_FORMAT_X500_NO_SERVER)
+    pUserName As LongPtr                ' Username and Password to authenticate against DS with  
     pPassword As LongPtr
-    pszObjectClass As LongPtr ' UNICODE string for the object class
+    pszObjectClass As LongPtr           ' UNICODE string for the object class
     cchObjectClass As Long
 End Type
+
  
 
 Public Enum DsbItemMask
@@ -498,8 +508,8 @@ End Enum
 Public Const DSB_MAX_DISPLAYNAME_CHARS = 64
 Public Type DSBITEMA
     cbStruct As Long
-    pszADsPath As String ' ADS paths are always Unicode
-    pszClass As String ' ADS properties are always Unicode
+    pszADsPath As LongPtr ' ADS paths are always Unicode
+    pszClass As LongPtr ' ADS properties are always Unicode
     dwMask As DsbItemMask
     dwState As DsbItemStates
     dwStateMask As DsbItemStates
@@ -683,22 +693,24 @@ Public Enum DsGetDcNameFlags
     DS_DIRECTORY_SERVICE_10_REQUIRED = &H00800000
     DS_KEY_LIST_SUPPORT_REQUIRED = &H01000000
     DS_DIRECTORY_SERVICE_13_REQUIRED = &H02000000
+    DS_DIRECTORY_SERVICE_12_REQUIRED = &H04000000
     DS_RETURN_DNS_NAME = &H40000000
     DS_RETURN_FLAT_NAME = &H80000000
-    DSGETDC_VALID_FLAGS = (DS_FORCE_REDISCOVERY Or DS_DIRECTORY_SERVICE_REQUIRED Or DS_DIRECTORY_SERVICE_PREFERRED Or DS_GC_SERVER_REQUIRED Or DS_PDC_REQUIRED Or DS_BACKGROUND_ONLY Or DS_IP_REQUIRED Or DS_KDC_REQUIRED Or DS_TIMESERV_REQUIRED Or DS_WRITABLE_REQUIRED Or DS_GOOD_TIMESERV_PREFERRED Or DS_AVOID_SELF Or DS_ONLY_LDAP_NEEDED Or DS_IS_FLAT_NAME Or DS_IS_DNS_NAME Or DS_TRY_NEXTCLOSEST_SITE Or DS_DIRECTORY_SERVICE_6_REQUIRED Or DS_DIRECTORY_SERVICE_8_REQUIRED Or DS_DIRECTORY_SERVICE_9_REQUIRED Or DS_DIRECTORY_SERVICE_10_REQUIRED Or DS_KEY_LIST_SUPPORT_REQUIRED Or DS_DIRECTORY_SERVICE_13_REQUIRED Or DS_WEB_SERVICE_REQUIRED Or DS_RETURN_FLAT_NAME Or DS_RETURN_DNS_NAME)
-    DS_DIRECTORY_SERVICE_ALL_VERSIONS = (DS_DIRECTORY_SERVICE_REQUIRED Or DS_DIRECTORY_SERVICE_6_REQUIRED Or DS_DIRECTORY_SERVICE_8_REQUIRED Or DS_DIRECTORY_SERVICE_9_REQUIRED Or DS_DIRECTORY_SERVICE_10_REQUIRED Or DS_DIRECTORY_SERVICE_13_REQUIRED)
+    DSGETDC_VALID_FLAGS = (DS_FORCE_REDISCOVERY Or DS_DIRECTORY_SERVICE_REQUIRED Or DS_DIRECTORY_SERVICE_PREFERRED Or DS_GC_SERVER_REQUIRED Or DS_PDC_REQUIRED Or DS_BACKGROUND_ONLY Or DS_IP_REQUIRED Or DS_KDC_REQUIRED Or DS_TIMESERV_REQUIRED Or DS_WRITABLE_REQUIRED Or DS_GOOD_TIMESERV_PREFERRED Or DS_AVOID_SELF Or DS_ONLY_LDAP_NEEDED Or DS_IS_FLAT_NAME Or DS_IS_DNS_NAME Or DS_TRY_NEXTCLOSEST_SITE Or DS_DIRECTORY_SERVICE_6_REQUIRED Or DS_DIRECTORY_SERVICE_8_REQUIRED Or DS_DIRECTORY_SERVICE_9_REQUIRED Or DS_DIRECTORY_SERVICE_10_REQUIRED Or DS_KEY_LIST_SUPPORT_REQUIRED Or DS_DIRECTORY_SERVICE_13_REQUIRED Or DS_WEB_SERVICE_REQUIRED Or DS_RETURN_FLAT_NAME Or DS_RETURN_DNS_NAME Or DS_DIRECTORY_SERVICE_12_REQUIRED)
+    DS_DIRECTORY_SERVICE_ALL_VERSIONS = (DS_DIRECTORY_SERVICE_REQUIRED Or DS_DIRECTORY_SERVICE_6_REQUIRED Or DS_DIRECTORY_SERVICE_8_REQUIRED Or DS_DIRECTORY_SERVICE_9_REQUIRED Or DS_DIRECTORY_SERVICE_10_REQUIRED Or DS_DIRECTORY_SERVICE_12_REQUIRED Or DS_DIRECTORY_SERVICE_13_REQUIRED)
+    DS_OPEN_VALID_FLAGS = (DS_FORCE_REDISCOVERY Or DS_ONLY_LDAP_NEEDED Or DS_KDC_REQUIRED Or DS_PDC_REQUIRED Or DS_GC_SERVER_REQUIRED Or DS_WRITABLE_REQUIRED)
 End Enum
 
 Public Type DOMAIN_CONTROLLER_INFOA
-    DomainControllerName As String
-    DomainControllerAddress As String
+    DomainControllerName As LongPtr
+    DomainControllerAddress As LongPtr
     DomainControllerAddressType As DomainControllerAddrTypes
     DomainGuid As UUID
-    DomainName As String
-    DnsForestName As String
+    DomainName As LongPtr
+    DnsForestName As LongPtr
     Flags As DomainControllerFlags
-    DcSiteName As String
-    ClientSiteName As String
+    DcSiteName As LongPtr
+    ClientSiteName As LongPtr
 End Type
 Public Type DOMAIN_CONTROLLER_INFOW
     DomainControllerName As LongPtr
@@ -719,29 +731,31 @@ Public Enum DomainControllerAddrTypes
 End Enum
 
 Public Enum DomainControllerFlags
-    DS_PDC_FLAG = &H00000001  ' DC is PDC of Domain
-    DS_GC_FLAG = &H00000004  ' DC is a GC of forest
-    DS_LDAP_FLAG = &H00000008  ' Server supports an LDAP server
-    DS_DS_FLAG = &H00000010  ' DC supports a DS and is a Domain Controller
-    DS_KDC_FLAG = &H00000020  ' DC is running KDC service
-    DS_TIMESERV_FLAG = &H00000040  ' DC is running time service
-    DS_CLOSEST_FLAG = &H00000080  ' DC is in closest site to client
-    DS_WRITABLE_FLAG = &H00000100  ' DC has a writable DS
-    DS_GOOD_TIMESERV_FLAG = &H00000200  ' DC is running time service (and has clock hardware)
-    DS_NDNC_FLAG = &H00000400  ' DomainName is non-domain NC serviced by the LDAP server
-    DS_SELECT_SECRET_DOMAIN_6_FLAG = &H00000800  ' DC has some secrets
-    DS_FULL_SECRET_DOMAIN_6_FLAG = &H00001000  ' DC has all secrets
-    DS_WS_FLAG = &H00002000  ' DC is running web service
-    DS_DS_8_FLAG = &H00004000  ' DC is running Windows Server 2008 or later
-    DS_DS_9_FLAG = &H00008000&  ' DC is running Windows Server 2008R2 or later
-    DS_DS_10_FLAG = &H00010000  ' DC is running Windows Server 2016 or later
-    DS_KEY_LIST_FLAG = &H00020000  ' DC supports key list requests
-    DS_DS_13_FLAG = &H00040000  ' DC is running Windows Server 2025 or later
-    DS_PING_FLAGS = &H000FFFFF  ' Flags returned on ping
-    DS_DNS_CONTROLLER_FLAG = &H20000000  ' DomainControllerName is a DNS name
-    DS_DNS_DOMAIN_FLAG = &H40000000  ' DomainName is a DNS name
-    DS_DNS_FOREST_FLAG = &H80000000  ' DnsForestName is a DNS name
+    DS_PDC_FLAG = &H00000001                    ' DC is PDC of Domain
+    DS_GC_FLAG = &H00000004                     ' DC is a GC of forest
+    DS_LDAP_FLAG = &H00000008                   ' Server supports an LDAP server
+    DS_DS_FLAG = &H00000010                     ' DC supports a DS and is a Domain Controller
+    DS_KDC_FLAG = &H00000020                    ' DC is running KDC service
+    DS_TIMESERV_FLAG = &H00000040               ' DC is running time service
+    DS_CLOSEST_FLAG = &H00000080                ' DC is in closest site to client
+    DS_WRITABLE_FLAG = &H00000100               ' DC has a writable DS
+    DS_GOOD_TIMESERV_FLAG = &H00000200          ' DC is running time service (and has clock hardware)
+    DS_NDNC_FLAG = &H00000400                   ' DomainName is non-domain NC serviced by the LDAP server
+    DS_SELECT_SECRET_DOMAIN_6_FLAG = &H00000800 ' DC has some secrets
+    DS_FULL_SECRET_DOMAIN_6_FLAG = &H00001000   ' DC has all secrets
+    DS_WS_FLAG = &H00002000                     ' DC is running web service
+    DS_DS_8_FLAG = &H00004000                   ' DC is running Windows Server 2008 or later
+    DS_DS_9_FLAG = &H00008000&                  ' DC is running Windows Server 2008R2 or later
+    DS_DS_10_FLAG = &H00010000                  ' DC is running Windows Server 2016 or later
+    DS_KEY_LIST_FLAG = &H00020000               ' DC supports key list requests
+    DS_DS_13_FLAG = &H00040000                  ' DC is running Windows Server 2025 or later
+    DS_DS_12_FLAG = &H00080000                  ' DC is running Windows Server 2022 or later
+    DS_PING_FLAGS = &H000FFFFF                  ' Flags returned on ping
+    DS_DNS_CONTROLLER_FLAG = &H20000000         ' DomainControllerName is a DNS name
+    DS_DNS_DOMAIN_FLAG = &H40000000             ' DomainName is a DNS name
+    DS_DNS_FOREST_FLAG = &H80000000             ' DnsForestName is a DNS name
 End Enum
+
 
 Public Declare PtrSafe Function DsGetDcNameA Lib "netapi32" (ByVal ComputerName As String, ByVal DomainName As String, ByRef DomainGuid As UUID, ByVal SiteName As String, ByVal Flags As DsGetDcNameFlags, ByRef DomainControllerInfo As LongPtr) As Long
 Public Declare PtrSafe Function DsGetDcNameW Lib "netapi32" (ByVal ComputerName As LongPtr, ByVal DomainName As LongPtr, ByRef DomainGuid As UUID, ByVal SiteName As LongPtr, ByVal Flags As DsGetDcNameFlags, ByRef DomainControllerInfo As LongPtr) As Long
@@ -793,8 +807,8 @@ Public Type DS_DOMAIN_TRUSTSW
 End Type
 Public Type DS_DOMAIN_TRUSTSA
     ' Name of the trusted domain.
-    NetbiosDomainName As String
-    DnsDomainName As String
+    NetbiosDomainName As LongPtr
+    DnsDomainName As LongPtr
     ' Flags defining attributes of the trust.
     Flags As DSDomainTrustFlags
     ' Index to the domain that is the parent of this domain.
@@ -833,7 +847,6 @@ Public Enum DSGetDcFlags
 '   site specific records have been processed.
     DS_OPEN_VALID_OPTION_FLAGS = (DS_ONLY_DO_SITE_NAME Or DS_NOTIFY_AFTER_SITE_RECORDS)
 '  Valid DcFlags for DsGetDcOpen
-    DS_OPEN_VALID_FLAGS = (DS_FORCE_REDISCOVERY Or DS_ONLY_LDAP_NEEDED Or DS_KDC_REQUIRED Or DS_PDC_REQUIRED Or DS_GC_SERVER_REQUIRED Or DS_WRITABLE_REQUIRED)
 End Enum
 
 Public Declare PtrSafe Function DsGetDcSiteCoverageA Lib "netapi32" (ByVal ServerName As String, ByRef EntryCount As Long, ByRef SiteNames As LongPtr) As Long
@@ -860,3 +873,5 @@ Public Alias DSBROWSEINFO As DSBROWSEINFOW
 Public Alias DSBITEM As DSBITEMW
 Public Alias DOMAIN_CONTROLLER_INFO As DOMAIN_CONTROLLER_INFOW
 Public Alias DS_DOMAIN_TRUSTS As DS_DOMAIN_TRUSTSW
+Public Alias DOMAIN_DESC As DOMAINDESC
+Public Alias DOMAINTREE As DOMAIN_TREE
