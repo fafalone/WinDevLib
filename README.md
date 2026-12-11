@@ -1,7 +1,7 @@
 # Windows Development Library for twinBASIC
 ## WinDevLib 
 
-**Current Version: 9.5.774 (December 5th, 2026)**
+**Current Version: 9.5.776 (December 11th, 2026)**
 
 (c) 2022-2026 Jon Johnson (fafalone)
 
@@ -254,6 +254,66 @@ Current coverage is already quite extensive, spanning hundreds of Windows SDK he
 
  
 ### Updates
+
+**Update (v9.5.776, 11 Dec 2026):**
+- NOTE: With this update the initial audit has been completed. Now I'll be commencing a second pass due to a number of error classes not being checked along the way.
+- Add oledb.h, oledberr.h, msdatsrc.h - 100%
+- Add imapierror.h 100%
+- Add legacy HTML Window APIs (mshtmhst.h now 100%); they still work on Win10. Note: One delegate/function pair requires IHTMLWindow2; this is in the mshtml typelib that's already tB-compatible so not duplicated; it's gated by a new compiler constant WDL_MSHTML_DEFINED.
+- Added MPR API version neutral name aliases that are selected based on NTDDI_VERSION. (Reminder: tB still lacks passthrough so a custom WinDevLib.twinpack is the only way to set this as of this writing)
+- Implemented ByVal UDT support for IDocHostShowUI
+- (API Standards, breaking change) IDirectPlay8Address::Duplicate/SetEqual/IsEqual, IMsoComponentManager::FCreateSubComponentManager should use As Interface instead of As LongPtr
+- (API Standards, breaking change) FileIOCallbackSetFilePointer and FileIOCallbackGetFileSize used LongLong for LARGE_INTEGER; the former was unimplemented ByVal UDT support
+- (Bug fix) Missing method: IActiveScript
+- (Bug fix) Member type incorrect: DPN_SERVICE_PROVIDER_INFO, FixupInfo.fixupMsgId, IMimeAddressTable.GetTypes
+- (Bug fix) Incorrect InterfaceId: IDirectPlay8Peer, IMsoComponentManager, IControlCenterExperienceManager
+- (Bug fix) Member type should be a pointer, not inlined: DPNMSG_SEND_COMPLETE.pBuffers, ROUTER_IKEv2_IF_CUSTOM_CONFIG2.customPolicy, IMEKMS.pKeyList, SPDISPLAYPHRASE.pTokens
+- (Bug fix) Missing argument: IESEvent::OnESEventReceived, PFNRASSETCOMMSETTINGS, PIS_SERVICE, AmsiScanBuffer, AmsiScanString, IAVIFile::GetStream, WindowsPromoteStringBuffer
+- (Bug fix) Double indirection should be ByRef LongPtr: IATSC_VCT::GetRecordName, IPMT::QueryServiceGatewayInfo, IMimeSecurity2::CreateReceipt, IMimeHeaderTable.GetRowData, IMimePropertySchema.GetPropertyName, IMimeAddressTable.GetFormat, IMimeWebDocument.GetURL and IMimeMessage.GetAddressFormat; IMimeMessageW::AttachURLW, INewsgroupHelp::GetUrl, ISpStreamFormat::GetFormat, ISpDisplayAlternates::GetDisplay, ISpAudio::GetDefaultFormat, ISpRecoContext::GetAudioOptions, ISpRecognizer::GetFormat, ISpPhrase::GetPhrase, ISpRecoResult::Serialize, ISpSerializeState::GetSerializedState, ISpRecoGrammar2::GetRules, IBrowserService2::GetBaseBrowserData/v_MayGetNextToolbarFocus
+- (Bug fix) Argument type incorrect: IBDA_SignalStatistics::(numerous), IBDA_DiseqCommand::put_EnableDiseqCommands/put_DiseqUseToneBurst, IDsAdminNewObj::SetButtons, IActiveScriptParse::ParseScriptText, ISpEnginePronunciation.Normalize/GetPronunciations, WCN_VALUE_TYPE_PRIMARY_DEVICE_TYPE.[Sub]Category, IApplicationViewCollection::GetViewForHwnd
+- (Bug fix) Value incorrect: DMUS_SEGF_SEGMENTEND, DSGETDC_VALID_FLAGS, DS_DIRECTORY_SERVICE_ALL_VERSIONS, SPVERSION_MASK, all WIM_MSG_* in WimNotificationCodes, MAX_COLOR_CHANNELS, CONTEXT_MENU_ANCHOR, PHOTOACQ_ERROR_RESTART_REQUIRED, SPFEI_FLAGCHECK, ICM_KEYFRAMERATE, IBBM_Last, FACTOID_EMAIL, WSMAN_SHELL_NS_LEN
+- (Bug fix) Definition incorrect for x64: DMUS_VARIATIONS_PARAM, DOCHOSTUIINFO, IMimeInternational.Rfc1522Encode, IMimeMessageTree.ResolveURL, IMimeMessageTree.GetBodyProp/SetBodyProp, CMS_RECIPIENT_INFO, WSMAN_PLUGIN_SIGNAL
+- (Bug fix) IDirectMusic8 should extend IDirectMusic rather than repeat its vtable.
+- (Bug fix) Name typo: DMUS_IO_SEGMENT_HEADER.dwFlags (was DMusicIoSegFlags), RASTUNNELENDPOINT[8].dwType (was dwTType), LINEMESSAGE.[h]Device, FIND_[L]ENGTH, SP_STREAMPOS_ASAP/SP_STREAMPOS_REALTIME (had -S), IXMLHTTPRequest3Callback::OnClientCertificateRequested (had -d)
+- (Bug fix) Use of tag name instead of proper name: DMUS_VARIATIONT_TYPES, DMUS_EMBELLISHT_TYPES and DMUS_PATTERNT_TYPES, INK_METRIC_FLAGS (was INKMETRIC_FLAGS), InkSelectionConstants (was ItemSelectionConstants)
+- (Bug fix) For DSBROWSEINFOA and DSBITEMA, all path strings should be LongPtr because ADS paths are always Unicode.
+- (Bug fix) Strings are ANSI but are API-allocated, so must be LongPtr so tB does not auto-free them: DS_DOMAIN_TRUSTSA and DOMAIN_CONTROLLER_INFOA; FAX_LOG_CATEGORYA, FAX_CONFIGURATIONA, FAX_DEVICE_STATUSA, FAX_JOB_ENTRYA, FAX_PORT_INFOA, FAX_ROUTING_METHODA, FAX_GLOBAL_ROUTING_INFOA, FAX_COVERPAGE_INFOA and FAX_JOB_PARAMA, MIMEPARAMINFO, ADDRESSPROPS, ENUMHEADERROW, ENUMPROPERTY, MESSAGEPROPS, AccountContext
+- (Bug fix) ANSI type uses Unicode definition: RASCONNSTATUSA
+- (Bug fix) Missing member: RASPPPIP[A,W], PACKET_DESCRIPTION
+- (Bug fix) RASAPIVERSION had an extra member duplicating its name due to parser error
+- (Bug fix) Extra argument: AmsiScanString, HSTRING_UserFree
+- (Bug fix) Array size incorrect: CF_SYNC_ROOT_STANDARD_INFO[_sa]
+- (Bug fix) Some issues with conflicts in wdAPIInterlocked; the blocks for tB Beta pre-606 causing them have now been removed as the minimum supported version has been higher for some time now.
+- (Bug fix) Coding error: IsWindowsServer, IsActiveSessionCountLimited
+- (Bug fix) Numerous Software Licensing APIs are in sppc.dll/spcwga.dll, not slc.dll. (Errors in MSDN)
+- (Bug fix) SetupColorMatching[A,W] are in icmui.dll, not mscms.dll.
+- (Bug fix) CMGetPS2* APIs should be delegates as they're not exported by system CM DLLs, only 3rd party versions.
+- (Bug fix) Incorrect custom enum assignment: WIM_INFO.WimAttributes/WimFlagsAndAttr, WIMMountImageHandle
+- (Bug fix) Use of ANSI type in Unicode call: EnumColorProfiles, MimeEditGetBackgroundImageUrl
+- (Bug fix) Improper omission of type char for hex literal: S_SURFACE_DISCARDED, VIDEO_CONFIGURE_QUERY
+- (Bug fix) Incorrect default interface for coclass: PublishDropTarget, InternetPrintOrdering
+- (Bug fix) mshtmcid.h enum inexplicably had a WB prefix (they're not short common words); oleexp.tlb has them without the prefix too. So it's been removed (and 63 additional missing consts added)
+- (Bug fix) Duplicate CoClasses: SpObjectToken, SpResourceManager
+- (Bug fix) Incorrect alias: MCIWndCreate
+- (Bug fix) Argument should be ByVal: IHandwrittenTextInsertion::InsertRecognitionResultsArray (unsupported, tmp LongPtr sub), IBrowserService2::UpdateSecureLockIcon, IApplicationView[14393]::IsEqualByAppUserModelId, 
+- (Bug fix) Argument should be ByRef: IApplicationView[14393]::GetRootSwitchableOwner/EnumerateOwnershipTree, IApplicationViewCollection::GetViews[ByZOrder,ByAppUserModelId]
+- (Bug fix) Argument should be single indirection, not double: SLIsGenuineLocal
+- (Bug fix) Return type incorrect: ISpAudio.EventHandle
+- (Bug fix) The MQ* declares were switched to standard, direct declares for mqrt.dll and the wrapper DLL deleted from the repo; MSDN listed only the .lib and since they also failed an export search (turns out the dll doesn't ship with Windows anymore), I assumed it was implemented in the .lib.
+- (Bug fix) Definition incorrect: AVISave[A,W]
+- (Bug fix) Union substitute padding incorrect: WSMAN_DATA
+- (Bug fix) Many appmodel APIs are exported from kernelbase, not kernel32
+- (Bug fix) IApplicationView should extend IInspectable, not IUnknown.
+- (Bug fix) IExpDispSupport::FindCIE4ConnectionPoint should be FindConnectionPoint
+- (Bug fix) Some additional fixes to wdShellUndoc
+- (Bug fix) All GDI_ESCAPES constants are now prefixed with esc_ due to conflicts with API names.
+- (Bug fix) CMDSETID_MimeEdit/CMDSETID_MimeEditHost string constants changed to CMDSETIDSTR due to conflict with UUID-returning functions of the same name
+- (Bug fix) GUID_DSCFX_ strings given _str suffixes due to conflict with UUID-returning functions for them.
+- (Bug fix) MOUSE_EVENT is now MOUSE_EVENT_REC due to conflict with API mouse_event
+- (Bug fix) Enum WS_HTTP_HEADER_MAPPING renamed eWS_HTTP_HEADER_MAPPING due to conflict with type
+- (Bug fix) Duplicate type/alias: MRUINFO, SpObjectToken, SpResourceManager
+- (Bug fix) Duplicate constants: Most CONFIGFLAG_ values, all CSCONFIGFLAG_, DWORDLONG_MAX, MSG_Publisher_Name, PAGE_TARGETS_NO_UPDATE, PAGE_TARGETS_NO_UPDATE, RASCCPCA_MPPC, RASCCPCA_STAC
+- (Bug fix) Duplicate functions: ICMP4_ISTYPEERROR, all Direct3D 9 UUIDs, all DirectSound interface UUIDs, IS_COMPATIBLE_MMREG_MID, IS_COMPATIBLE_MMREG_PID, REGISTRY_EXTENSION_GUID, RTM_VIEW_*, 
 
 **Update (v9.5.774, 05 Dec 2026):**
 - Add missing content from some fully completed features 
