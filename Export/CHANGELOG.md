@@ -1,4 +1,42 @@
 
+**Update (v9.5.778, 13 Dec 2026):**
+- NOTE: This is the start of the second pass bugs audit.
+- Add neutral-named aliases of IShellLink, ICopyHook, INewShortcutHook, and IExtractIcon along with corresponding IID_ functions
+- Changed ULARGE_INTEGER to an alias of LARGE_INTEGER... they're identical 
+- (API Standards, BREAKING CHANGE) IShellFolder ParseDisplayName, BindToObject and BindToStorage should use ByVal IBindCtx instead of ByVal LongPtr: Change 0 to Nothing. (or remove ObjPtr to an IBindCtx)
+- (API Standards, BREAKING CHANGE) ICustomDestinationList.AppendCategory and AddUserTasks should use ByVal IObjectArray instead of ByVal LongPtr: Change 0 to Nothing. (or remove ObjPtr to an IObjectArray)
+- (API Standards, BREAKING CHANGE) IContextMenuSite.DoContextMenuPopup should use ByVal IUnknown instead of ByVal LongPtr
+- (API Standards, BREAKING CHANGE) IStorage.SetElementTimes, IMoniker.GetTimeOfLastChange, IPropertyStorage.SetTimes, IRunningObjectTable.NoteChangeTime/GetTimeOfLastChange, STATSTG.atime/ctime/mtime should use FILETIME instead of LongLong
+- (API Standards, breaking change) Method names disagree with SDK: IShellView2::SelectAndPositionItem (was IShellView2.SelectItemAndPosition), IShellBrowser.InsertMenusSB (was IShellBrowser.InsertMenuSB), IShellBrowser..RemoveMenusSB (was IShellBrowser.RemoveWindowSB), IDelayedPropertyStoreFactory.GetDelayedPropertyStore (was GetPropertyStore), IOperationsProgressDialog.UpdateLocation(s), ICDBurn.GetRecorderDriveLetter (was ICDBurn.GetRecordedDriveLetter), IShellFolderBand.SetBandInfo(SFB)/.GetBandInfo(FSB), IDockingWindowSite.SetBorderSpace(DW), IBindCtx.RegisterObjectBound/RevokeObjectBound (was IBindCtx.RegisterBoundObject/RevokeBoundObject, IMoniker.ComposeWith (was IMoniker.CompositeWith)
+- (API Standards, breaking change) Type members renamed to match SDK: STATDATA, EXCEPINFO
+- (Bug fix) IPersistIDList should extend IPersist rather than duplicate its vtable; this was an old VB6 Implements issue not needed in tB
+- (Bug fix) For IPropertyStorage::ReadPropertyNames, rewriting as a Function is invalid for count>1.
+- (Bug fix) IFileDialog::GetFileName and IPropertyStorage::WritePropertyNames can't use ByRef String for a LPWSTR *
+- (Bug fix) Syntax error when No-ByVal-UDT=1 and Win64=1 in IAccPropServer::GetPropValue
+- (Bug fix) Duplicate function: IID_IBrowserProgressConnection
+- (Bug fix) FSM_STATE enum members all have fsm_ prefixes now; SHUTDOWN was an actual conflict with winsock's shutdown when no-ws-aliases was set; and many of them are short, common names likely to conflict- INIT, NORMAL, etc.
+- (Bug fix) Incorrect enum assignment: IQueryAssociations::GetKey/GetData/GetEnum
+- (Bug fix) Value incorrect: REC_S_IDIDTHEUPDATES, REC_S_NOTCOMPLETE, REC_S_NOTCOMPLETEBUTPROPAGATE, CMIC_MASK_HASTITLE, CMIC_MASK_FLAG_SEP_VDM
+- (Bug fix) Argument should be ByVal: IReconcilableObject.Reconcile, IBriefcaseInitiator.IsMonikerInBriefcase
+- (Bug fix) IParseAndCreateItem.GetItem should be ByRef As Any instead of ByVal LongPtr
+- (Bug fix) IShellExecuteHookA used a Unicode type; no neutral name alias existed
+- (Bug fix) Incorrect default interface for coclass: EnumerableObjectCollection, NetworkPlaces, ImageList, ImageProperties, AttachmentServices, ShellDesktop
+- (Bug fix) Name typo: sCLSID_DesktopGa[d]get, MKREDUCE (should be MKRREDUCE-- the SDK itself has this), IPrintDialogCallback::SelectionChange (was -d), LVFOOTERINFO.cchText(Max), LVGROUPMETRICS.crRight (was .crRigth), PUNCTUATION.szPunc(t)uation, DWM(W)A_LAST
+- (Bug fix) ScreenSaverIDs enum members had a non-SDK prefix when they're *not* small common words.
+- (Bug fix) Name incorrect: MP_POPUPFLAGS should be MENUPOPUPPOPUPFLAGS
+- (Bug fix) x64 register storage issue in memset asm
+- (Bug fix) Definition incorrect: DLGTEMPLATE
+- (Bug fix) Coding error: TreeView_SetExtendedStyle, TreeView_GetItemPartRect; numerous other SendMessage wrapper macros had 0 instead of ByVal vbNullPtr for the lParam
+- (Bug fix) REExtendedRegisterClass is only exported by the older, system riched20.
+- (Bug fix) Use of ANSI type in Unicode call: ListView_FindItem
+- (Bug fix) Return type incorrect: PropSheet_QuerySiblings
+- (Bug fix) Many DWORD and COLORREF returning comctl SendMessage wrappers would not properly handle unsigned returns above the signed limit on x64
+- (Bug fix) BufferedPaintMakeOpaque should be a Function to return the HRESULT
+- (Bug fix) Extra argument: PropSheet_SetWizButtons, NetAddr_GetAddress
+- (Bug fix) Common controls notify types cannot use String in ANSI types because the tB code does not own the memory. For embedded types, an alternate ANSI type has been created with LongPtr for strings as well, e.g. TVITEMAPtr. Affected: NMDATETIMESTRINGA, NMDATETIMEWMKEYDOWNA, NMDATETIMEFORMATA, NMDATETIMEFORMATQUERYA, NMLVGETINFOTIPA, NMTBGETINFOTIPA, NMTVGETINFOTIPA, NMHDDISPINFOA, NMTBDISPINFOA, NMTTDISPINFOA, NMTOOLBARA, OFNOTIFYA, NMCOMBOBOXEXA, NMLVDISPINFOA, NMLVFINDITEMA, NMTREEVIEWA, NMTVDISPINFOA, NMTVDISPINFOEXA.
+- (Bug fix) For FINDREPLACEA, tB code does own the strings but they must stay allocated after the call returns because the dialog is modeless; these have been changed to LongPtr outright.
+
+
 **Update (v9.5.776, 11 Dec 2026):**
 - NOTE: With this update the initial audit has been completed. Now I'll be commencing a second pass due to a number of error classes not being checked along the way.
 - Add oledb.h, oledberr.h, msdatsrc.h - 100%
