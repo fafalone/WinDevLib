@@ -14,7 +14,7 @@ wdAPI.twin - COMPLETE
 wdAPIBio.twin - COMPLETE
 wdAPIBluetooth.twin - COMPLETE
 wdAPICld.twin - COMPLETE
-wdAPIComCtl.twin - COMPLETE
+wdAPIComCtl.twin - COMPLETE (pass 2)
 wdAPICrypto.twin - COMPLETE
 wdAPIDbgHlp.twin - COMPLETE
 wdAPIFlt.twin - COMPLETE
@@ -87,7 +87,7 @@ wdScript.twin - COMPLETE
 wdSearch.twin - COMPLETE
 wdSecurity.twin - COMPLETE
 wdSensors.twin - COMPLETE
-wdShellCore.twin - COMPLETE
+wdShellCore.twin - COMPLETE (pass 2)
 wdShellObj.twin - COMPLETE
 wdShellUndoc.twin - COMPLETE
 wdSpeech.twin - COMPLETE
