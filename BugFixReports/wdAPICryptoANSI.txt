@@ -1,0 +1,58 @@
+13. String members (T8)
+
+As in the earlier reviews, a String member can't hold a pointer the API writes on 64-bit (the StartupInfo test). Where no Declare takes the Type, the only way to fill it is CopyMemory, which goes through the same conversion.
+
+CryptEncodeObject(Ex) (L7425–7426) and CryptDecodeObject(Ex) (L7427–7428) take pvStructInfo As Any. So the Type passed to an encode is converted on the way in, and a decode writes the strings into the API's buffer.
+
+Output only:
+
+L5701–5702 CERT_POLICY95_QUALIFIER1: szOID_CERT_POLICIES_95_QUALIFIER1 is decode-only (wincrypt.h L4225–4227).
+L7254 CRYPT_TIMESTAMP_INFO.pszTSAPolicyId: CryptRetrieveTimeStamp (L7468) allocates it behind CRYPT_TIMESTAMP_CONTEXT.pTimeStamp (L7269), and decoding TIMESTAMP_INFO writes it too.
+
+Input and output. These are also inputs, and that direction works:
+
+L784, L785, L792, L793 CREDENTIALA:
+Read by CredWriteA (L966) and CredWriteDomainCredentialsA (L975).
+CredReadA (L969), CredEnumerateA (L972) and CredReadDomainCredentialsA (L978) return pointers to ones the API allocates.
+L823–829 CREDENTIAL_TARGET_INFORMATIONA:
+Read by CredWriteDomainCredentialsA and CredReadDomainCredentialsA.
+CredGetTargetInfoA (L987) returns one the API allocates.
+L1243 CRYPT_ALGORITHM_IDENTIFIER.pszObjId:
+Read by CryptSignAndEncodeCertificate (L7421), CryptSignCertificate (L7422) and CertCreateSelfSignCertificate (L7640).
+51 other Types hold it inline, directly or nested. One is CERT_PUBLIC_KEY_INFO (L1541), which CryptExportPublicKeyInfo (L7401) writes. Another is CERT_INFO (L1602, L1607), which every certificate context's pCertInfo (L4027) points to.
+L1588 CERT_EXTENSION.pszObjId and L1619 CRYPT_ATTRIBUTE.pszObjId:
+CertFindExtension (L7627) and CertFindAttribute (L7628) read arrays of them. CertCreateCTLEntryFromCertificateContextProperties (L7570) reads CRYPT_ATTRIBUTE.
+The API fills them behind CERT_INFO.rgExtension (L1611), CRL_INFO.rgExtension (L3805), CTL_INFO.rgExtension (L4020), CRYPT_ATTRIBUTES.rgAttr (L1625), CTL_ENTRY.rgAttribute (L3997) and others.
+In VB6 only the element passed is converted, so with a String member the array forms can't work past the first element. I haven't tested this in tB.
+L6356 CERT_PHYSICAL_STORE_INFO.pszOpenStoreProvider:
+Read by CertRegisterPhysicalStore (L7612).
+CertEnumPhysicalStore (L7617) passes one to its callback (wincrypt.h L13718–13724).
+Encoded and decoded through the four functions above:
+CRYPT_X942_OTHER_INFO (L2975) and CERT_TEMPLATE_EXT (L3264).
+CRYPT_MASK_GEN_ALGORITHM (L3027) and CRYPT_PSOURCE_ALGORITHM (L3038), inside the RSA-PSS and OAEP parameter Types.
+OCSP_RESPONSE_INFO (L3849), CRYPT_CONTENT_INFO_SEQUENCE_OF_ANY (L5725), CRYPT_CONTENT_INFO (L5730) and CRYPT_TIMESTAMP_REQUEST (L7234).
+L1615 CRYPT_ATTRIBUTE_TYPE_VALUE.pszObjId: inline in SIP_INDIRECT_DATA, which CryptSIPCreateIndirectData (L7876) writes and CryptSIPVerifyIndirectData (L7877) reads. It's also in SPC_INDIRECT_DATA_CONTENT, which is decoded.
+
+Reached only through pointers, so there's no conversion in either direction. The String holds the API's ANSI pointer, or passes a BSTR where the API expects ANSI:
+
+L665 CREDENTIAL_ATTRIBUTEA.Keyword: CREDENTIALA.Attributes (L791).
+L3001 CRYPT_SMIME_CAPABILITY: CRYPT_SMIME_CAPABILITIES.rgCapability (L3006).
+L3010 CERT_QC_STATEMENT: CERT_QC_STATEMENTS_EXT_INFO.rgStatement (L3015).
+L3158 CMC_TAGGED_OTHER_MSG: rgTaggedOtherMsg in CMC_DATA_INFO (L3170) and CMC_RESPONSE_INFO (L3178).
+L3353 CERT_OTHER_LOGOTYPE_INFO: CERT_LOGOTYPE_EXT_INFO.rgOtherLogo (L3364).
+L5611 CERT_OTHER_NAME: the pOtherName arm of CERT_ALT_NAME_ENTRY's union (L5641, L5643).
+L5670 CERT_POLICY_QUALIFIER_INFO: CERT_POLICY_INFO.rgPolicyQualifier (L5676).
+L5674 CERT_POLICY_INFO: CERT_POLICIES_INFO.rgPolicyInfo (L5680).
+L5683 CERT_POLICY_QUALIFIER_NOTICE_REFERENCE: CERT_POLICY_QUALIFIER_USER_NOTICE.pNoticeReference (L5689).
+L5708–5709 CERT_POLICY_MAPPING: CERT_POLICY_MAPPINGS_INFO.rgPolicyMapping (L5714).
+L5747 CERT_ACCESS_DESCRIPTION: CERT_AUTHORITY_INFO_ACCESS.rgAccDescr (L5753).
+L6616–6617 CRYPT_PASSWORD_CREDENTIALSA: CRYPT_CREDENTIALS.pvCredentials (L6607).
+L7055 SSL_HPKP_HEADER_EXTRA_CERT_CHAIN_POLICY_PARA.rgpszHpkpValue: CERT_CHAIN_POLICY_PARA.pvExtraPolicyPara (L4658).
+L12508 CERT_VERIFY_CERTIFICATE_TRUST.pszUsageOid: it's the data for cryptdlg's WinTrust provider (CERT_CERTIFICATE_ACTION_VERIFY, cryptdlg.h L337–347). WinVerifyTrust (L8667) is DeclareWide, so tB doesn't convert it there either.
+
+Fine as T8 is worded, because Declares (not DeclareWide) read them:
+
+CMS_DH_KEY_INFO (L426), which goes to CryptSetKeyParam (L618, pbData As Any).
+CREDUI_INFOA (L888–889).
+CERT_SELECT_STRUCT_A (L12276, L12278, L12281, L12287).
+CERT_VIEWPROPERTIES_STRUCT_A (L12379, L12392).
