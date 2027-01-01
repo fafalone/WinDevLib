@@ -1,0 +1,3709 @@
+'*****************************************************************************************
+'This file is a part of WinDevLib - Windows Development Library for twinBASIC
+'https://github.com/fafalone/WinDevLib
+'*****************************************************************************************
+
+'DirectX files (.x) - DirectXFileCreate
+'
+'This is the one function of dxfile.h. The interfaces, types and constants of that header are where the
+'rest of D3DX9 is.
+'
+'d3dxof.dll, which has the function, exists only as 32bit code. This is a native implementation with no
+'bitness dependency, which takes the place of a Declare. It follows the code of d3dxof.dll 10.0.17763.1,
+'which was taken apart for the purpose.
+'
+'How the original works, and therefore how this works:
+'   Templates                           say what is in the objects of a type. They come from the files
+'                                       themselves and from RegisterTemplates. There is one list for the
+'                                       whole process, and a name that is in it already is ignored.
+'   CreateEnumObject                    reads text and binary files, also compressed ones.
+'   GetNextDataObject                   reads on to the end of an object that is not in another one. After
+'                                       DXFILEERR_PARSEERROR the next call goes on behind the mistake.
+'   GetDataObjectByName                 look at the objects that have been read, and at those in them, then
+'   GetDataObjectById                   read on until there is one that fits. GetNextDataObject does not
+'   Resolve                             return the objects that have been read for that.
+'   GetData                             The values are one behind the other, without padding. A STRING is a
+'                                       pointer to ANSI text, so it takes 8 bytes in 64bit, and what is
+'                                       behind it begins 4 bytes later than in 32bit.
+'   GetNextObject                       leaves out what the template of the object does not allow in it.
+'   CreateDataObject                    takes data in the form that GetData returns, and makes a copy, but not of
+'                                       the strings: those have to stay where they are until SaveData.
+'   SaveData                            writes text with 6 decimals, or numbers as they are. Strings do not
+'                                       change on the way: in a text file, a quotation mark or a backslash
+'                                       needs another backslash before it, and it is up to the caller to
+'                                       put it there.
+'   Release                             of the save object puts the bytes of binary objects at the end of
+'                                       the file and compresses it (MSZIP: deflate, in blocks of 32 KB).
+'
+'All text is ANSI, as in the original: names, strings, file names and URLs. StrConv(s, vbFromUnicode) makes a
+'String that can be passed to the methods.
+'
+'Uncompressed files are the same as those of the original, byte for byte, apart from what is listed below.
+'
+'Differences from d3dxof.dll:
+'   - The files that it reads are read as a whole and are not in use after CreateEnumObject. The original
+'     has them open as long as there is an enum object. Memory and resources do not have to stay either.
+'   - It makes no temporary files. The original puts them in the current directory when it writes a compressed
+'     file or a binary object.
+'   - Compression does not look as far for repetitions (see XOF_MAXCHAIN), which is a lot faster. Data that
+'     cannot be compressed are not stored as they are, because the original leaves out a part of the format
+'     there, so that nothing else can read them. Both forms can be read here.
+'   - GetNextObject returns the object itself, where the original has a second interface for IDirectXFileObject,
+'     and QueryInterface knows IDirectXFileObject.
+'   and, where the original goes wrong:
+'   - An integer in a text file becomes a float where the template has a FLOAT or a DOUBLE. In the original,
+'     5 becomes 7E-45 there.
+'   - Templates with a WORD, CHAR, DOUBLE or the like and another template in them: the values of that other
+'     template are not taken again for what comes after it.
+'   - A string where the template has a number is 0, and a number where it has a STRING is an empty string,
+'     not a pointer to nowhere. When there are too few values, the data are shorter. The original adds what is
+'     behind them in memory, if there is a WORD, CHAR, DOUBLE or the like in the template.
+'   - GetData with the name of a member finds it behind arrays of templates that do not all have the same
+'     size, too, and gives the right size of such an array.
+'   - The size of an array can be a WORD. The original does not write such objects correctly, and GetData does
+'     not find what is behind the array.
+'   - Binary objects in text files can be read. The original writes such files, but cannot read them.
+'   - Names and strings can have the character FFh, and GUIDs in binary files can end with it. The original
+'     takes it for the end of the file. It also has a limit of 511 characters when it reads names and strings,
+'     and writes no text of more than 1023.
+'   - \0 in a string can have fewer than two octal digits after it. The original takes a single one twice, and
+'     without any it does not come to an end.
+'   - 500 objects can be in each other, instead of 99.
+'   - A broken file does no harm to the next one. In the original, the next call of GetNextDataObject can return
+'     DXFILEERR_NOMOREOBJECTS although there are objects, and RegisterTemplates DXFILE_OK without doing anything.
+'   - References and binary objects can be used after the enum object is gone: Resolve returns
+'     DXFILEERR_NOTFOUND, and Read still works. The original crashes. So it does with Resolve for references
+'     made by AddDataReference, with GetData(name) for templates without members, and when an object cannot be
+'     converted.
+'   - A member called flag in a Header object does not switch between text and binary in the middle of a file.
+'   - UCHAR and BYTE have no sign in text files. The original writes 255 as 4294967295.
+'   - A null pointer for a STRING is written as "", not as "(null)", and infinity as a number that is
+'     infinity when it is read again. The original writes 1.#INF00, which it cannot read. What is not a number
+'     becomes 0.
+'   - AddBinaryObject makes a copy of the data, so that they can go before SaveData.
+'   - When SaveData or SaveTemplates return an error, nothing has been written. The original writes objects
+'     that lack data with what is in memory behind them, and does not notice when the disk is full.
+'   - AddDataObject and SaveData return DXFILEERR_BADOBJECT for objects that are not from here, and so does
+'     AddDataObject for the object itself.
+'   - An empty name is the same as no name.
+'
+'Uses the file, resource and memory APIs, so it is not available with WINDEVLIB_LITE.
+
+#If WDL_NO_DIRECTX = 0 Then
+#If WINDEVLIB_LITE = 0 Then
+#If Win64 Then 'for 32bit use the system dll
+    
+    
+
+#If WDL_QUALIFY Then
+[MustBeQualified]
+#End If
+Module wdD3DXOF
+
+#Region "dxfile.h"
+
+' ---------------------------------------------------------------------------------------
+'  Objects
+'
+'  The interfaces are implemented by hand: an object is a block of memory with one of these Types in it, which begins
+'  with a pointer to a table of the functions below. Those functions get the object as their first parameter, This.
+'  The methods lock m_Lock, everything else expects that it is locked.
+' ---------------------------------------------------------------------------------------
+
+'What every object starts with
+Private Type XOFOBJ
+    pVtbl As LongPtr
+    cRef As Long
+    Kind As Long                    'XOFOBJ_...
+End Type
+
+Private Const XOFOBJ_XFILE As Long = 1          'IDirectXFile, which has nothing else in it
+Private Const XOFOBJ_ENUM As Long = 2
+Private Const XOFOBJ_SAVE As Long = 3
+Private Const XOFOBJ_DATA As Long = 4
+Private Const XOFOBJ_REF As Long = 5
+Private Const XOFOBJ_BINARY As Long = 6
+
+'IDirectXFileData, IDirectXFileDataReference and IDirectXFileBinary: what a file consists of. All text in this module is ANSI. A String
+'has one byte of it in each character.
+Private Type XOFNODE
+    Hdr As XOFOBJ
+    Name As String                  'the name of the object, "" if it has none. For a reference: of the one that it stands for
+    Id As UUID                      'the same with the GUID, all 0 if it has none
+    iTmpl As Long                   'data: the template, an index in m_Tmpl
+    pData As LongPtr                'data: what GetData returns. Binary: the bytes
+    cbData As Long
+    pText As LongPtr                'data from a file: the strings that pData points to
+    Child() As LongPtr              'data: the objects in it
+    cChild As Long
+    iNext As Long                   'data: the one that GetNextObject returns next. Binary: the byte that Read returns next
+    pMime As LongPtr                'binary: the MIME type, or 0
+    cbHave As Long                  'binary: how much of cbData there is, which is less in a file that is cut off
+    pFile As LongPtr                'reference from a file: its XOFFILE, or 0
+End Type
+
+'IDirectXFileEnumObject: a file that is being read. RegisterTemplates has one of these too, without an object.
+Private Type XOFFILE
+    Hdr As XOFOBJ
+    cUse As Long                    'the object, and the references that look for something in it
+    Src() As Byte                   'the file, not compressed, with a 0 behind the end
+    cb As Long
+    iPos As Long                    'where the next token starts
+    bText As Boolean
+    cbFloat As Long                 '4 or 8 (binary files)
+    State As Long                   'XOFST_...
+    Top() As LongPtr                'the objects that are not in other objects, as far as the file has been read
+    cTop As Long
+    iNext As Long                   'the one that GetNextDataObject returns next
+    'what belongs to the last token
+    sTok As String                  'a name
+    lTok As Long                    'a number, the bits of a float, where a string starts in Txt, or the length of a list
+    iTok As Long                    'where a list or an integer in a text file starts in Src
+    idTok As UUID
+    'the values of the objects that are being read, the innermost last
+    V() As Long
+    VKind() As Byte                 'XOFV_..., or 0 for a value that is ready
+    nV As Long
+    Txt() As Byte                   'the strings among them, each with a 0 at the end
+    nTxt As Long
+    'while the data of an object are made of its values
+    iV As Long                      'the next value
+    iTxt As Long                    'where the strings of the object start in Txt, and where they are now
+    pText As LongPtr
+    Out() As Byte
+    nOut As Long
+End Type
+
+Private Const XOFST_MORE As Long = 1
+Private Const XOFST_END As Long = 0
+Private Const XOFST_ERROR As Long = 2
+
+Private Const XOFV_INTEGER As Long = 1          'an integer in a text file: where it starts in Src
+Private Const XOFV_STRING As Long = 2           'where it starts in Txt
+
+'IDirectXFileSaveObject: a file that is being written
+Private Type XOFSAVE
+    Hdr As XOFOBJ
+    hFile As LongPtr
+    bText As Boolean
+    bZip As Boolean
+    Buf() As Byte                   'the whole file, not compressed
+    cb As Long
+    cbDone As Long                  'as much of it is on the disk
+    nIndent As Long
+    'numbers that go to a binary file as one list
+    Lst() As Long
+    nLst As Long
+    LstTok As Long                  'XOFTK_INTEGER_LIST or XOFTK_FLOAT_LIST
+    'the bytes of binary objects, which follow behind everything else
+    cRes As Long
+    ResPos() As Long                'where in the file it says where they are
+    ResEnd() As Long                'where they end in Res
+    Res() As Byte
+End Type
+
+'The function tables, in the order of the interfaces
+Private m_vtXFile(0 To 5) As LongPtr
+Private m_vtEnum(0 To 5) As LongPtr
+Private m_vtSave(0 To 5) As LongPtr
+Private m_vtData(0 To 10) As LongPtr
+Private m_vtRef(0 To 5) As LongPtr
+Private m_vtBinary(0 To 7) As LongPtr
+
+'One thread at a time, as in the original
+Private m_Lock As SRWLOCK
+
+Private m_Pow10(0 To 22) As Double              'powers of 10
+Private m_NoText As Long                        'an empty string
+
+Private Sub xofTables()
+    m_vtEnum(0) = AddressOf xofObjQueryInterface
+    m_vtEnum(1) = AddressOf xofObjAddRef
+    m_vtEnum(2) = AddressOf xofObjRelease
+    m_vtEnum(3) = AddressOf xofEnumGetNextDataObject
+    m_vtEnum(4) = AddressOf xofEnumGetDataObjectById
+    m_vtEnum(5) = AddressOf xofEnumGetDataObjectByName
+
+    m_vtSave(0) = AddressOf xofObjQueryInterface
+    m_vtSave(1) = AddressOf xofObjAddRef
+    m_vtSave(2) = AddressOf xofObjRelease
+    m_vtSave(3) = AddressOf xofSaveSaveTemplates
+    m_vtSave(4) = AddressOf xofSaveCreateDataObject
+    m_vtSave(5) = AddressOf xofSaveSaveData
+
+    m_vtData(0) = AddressOf xofObjQueryInterface
+    m_vtData(1) = AddressOf xofObjAddRef
+    m_vtData(2) = AddressOf xofObjRelease
+    m_vtData(3) = AddressOf xofNodeGetName
+    m_vtData(4) = AddressOf xofNodeGetId
+    m_vtData(5) = AddressOf xofDataGetData
+    m_vtData(6) = AddressOf xofDataGetType
+    m_vtData(7) = AddressOf xofDataGetNextObject
+    m_vtData(8) = AddressOf xofDataAddDataObject
+    m_vtData(9) = AddressOf xofDataAddDataReference
+    m_vtData(10) = AddressOf xofDataAddBinaryObject
+
+    m_vtRef(0) = AddressOf xofObjQueryInterface
+    m_vtRef(1) = AddressOf xofObjAddRef
+    m_vtRef(2) = AddressOf xofObjRelease
+    m_vtRef(3) = AddressOf xofNodeGetName
+    m_vtRef(4) = AddressOf xofNodeGetId
+    m_vtRef(5) = AddressOf xofRefResolve
+
+    m_vtBinary(0) = AddressOf xofObjQueryInterface
+    m_vtBinary(1) = AddressOf xofObjAddRef
+    m_vtBinary(2) = AddressOf xofObjRelease
+    m_vtBinary(3) = AddressOf xofNodeGetName
+    m_vtBinary(4) = AddressOf xofNodeGetId
+    m_vtBinary(5) = AddressOf xofBinaryGetSize
+    m_vtBinary(6) = AddressOf xofBinaryGetMimeType
+    m_vtBinary(7) = AddressOf xofBinaryRead
+
+    m_vtXFile(5) = AddressOf xofFileRegisterTemplates
+    m_vtXFile(4) = AddressOf xofFileCreateSaveObject
+    m_vtXFile(3) = AddressOf xofFileCreateEnumObject
+    m_vtXFile(2) = AddressOf xofObjRelease
+    m_vtXFile(1) = AddressOf xofObjAddRef
+    m_vtXFile(0) = AddressOf xofObjQueryInterface       'the last one, DirectXFileCreate looks at it
+End Sub
+
+'cb bytes, all of them 0. Returns 0 when there is no memory.
+Private Function xofAlloc(ByVal cb As Long) As LongPtr
+    Dim p As LongPtr
+    p = CoTaskMemAlloc(cb)
+    If p <> 0 Then ZeroMemory ByVal p, cb
+    Return p
+End Function
+
+'Makes an object, cb being the size of its Type. It has one reference, and all members behind Hdr are 0.
+Private Function xofObjNew(ByVal Kind As Long, ByVal cb As Long) As LongPtr
+    Dim p As LongPtr
+    p = xofAlloc(cb)
+    If p <> 0 Then xofObjInit(ByVal p, Kind)
+    Return p
+End Function
+
+Private Sub xofObjInit(ByRef This As XOFOBJ, ByVal Kind As Long)
+    Select Case Kind
+        Case XOFOBJ_XFILE
+            This.pVtbl = VarPtr(m_vtXFile(0))
+        Case XOFOBJ_ENUM
+            This.pVtbl = VarPtr(m_vtEnum(0))
+        Case XOFOBJ_SAVE
+            This.pVtbl = VarPtr(m_vtSave(0))
+        Case XOFOBJ_DATA
+            This.pVtbl = VarPtr(m_vtData(0))
+        Case XOFOBJ_REF
+            This.pVtbl = VarPtr(m_vtRef(0))
+        Case XOFOBJ_BINARY
+            This.pVtbl = VarPtr(m_vtBinary(0))
+    End Select
+    This.cRef = 1
+    This.Kind = Kind
+End Sub
+
+'Takes a reference away, and with the last one the object
+Private Function xofRelease(ByRef This As XOFOBJ) As Long
+    This.cRef -= 1
+    If This.cRef <> 0 Then Return This.cRef
+    Select Case This.Kind
+        Case XOFOBJ_ENUM
+            xofEnumFree ByVal VarPtr(This)
+        Case XOFOBJ_SAVE
+            xofSaveFree ByVal VarPtr(This)
+        Case XOFOBJ_XFILE
+            CoTaskMemFree VarPtr(This)
+        Case Else
+            xofNodeFree ByVal VarPtr(This)
+    End Select
+    Return 0
+End Function
+
+Private Sub xofAddRef(ByRef This As XOFOBJ)
+    This.cRef += 1
+End Sub
+
+Private Function xofObjQueryInterface(ByRef This As XOFOBJ, ByRef riid As UUID, ByRef ppv As LongPtr) As Long
+    Dim iid As UUID
+    If VarPtr(ppv) = 0 Then Return E_INVALIDARG
+    ppv = 0
+    If VarPtr(riid) = 0 Then Return E_INVALIDARG
+    Select Case This.Kind
+        Case XOFOBJ_XFILE
+            iid = IID_IDirectXFile()
+        Case XOFOBJ_ENUM
+            iid = IID_IDirectXFileEnumObject()
+        Case XOFOBJ_SAVE
+            iid = IID_IDirectXFileSaveObject()
+        Case XOFOBJ_DATA
+            iid = IID_IDirectXFileData()
+        Case XOFOBJ_REF
+            iid = IID_IDirectXFileDataReference()
+        Case XOFOBJ_BINARY
+            iid = IID_IDirectXFileBinary()
+    End Select
+    If IsEqualIID(riid, iid) = 0 AndAlso IsEqualIID(riid, IID_IUnknown()) = 0 Then
+        If This.Kind < XOFOBJ_DATA OrElse IsEqualIID(riid, IID_IDirectXFileObject()) = 0 Then Return E_NOINTERFACE
+    End If
+    xofObjAddRef This
+    ppv = VarPtr(This)
+    Return S_OK
+End Function
+
+Private Function xofObjAddRef(ByRef This As XOFOBJ) As Long
+    Dim n As Long
+    AcquireSRWLockExclusive m_Lock
+    This.cRef += 1
+    n = This.cRef
+    ReleaseSRWLockExclusive m_Lock
+    Return n
+End Function
+
+Private Function xofObjRelease(ByRef This As XOFOBJ) As Long
+    Dim n As Long
+    AcquireSRWLockExclusive m_Lock
+    n = xofRelease(This)
+    ReleaseSRWLockExclusive m_Lock
+    Return n
+End Function
+
+'Sets the object variable at pp to Nothing. Not while m_Lock is locked, since the object can be one of these.
+Private Sub xofClear(ByVal pp As LongPtr)
+    Dim obj As IUnknown
+    CopyMemory ByVal VarPtr(obj), ByVal pp, LenB(Of LongPtr)
+    ZeroMemory ByVal pp, LenB(Of LongPtr)
+    Set obj = Nothing
+End Sub
+
+' ---------------------------------------------------------------------------------------
+'  Text and GUIDs
+' ---------------------------------------------------------------------------------------
+
+'n bytes as a String with one byte in each character. A 0 ends it before that.
+Private Function xofStr(ByRef b() As Byte, ByVal iFirst As Long, ByVal n As Long) As String
+    Dim s As String
+    Dim i As Long, c As Long
+    s = Space$(n)
+    For i = 1 To n
+        c = b(iFirst + i - 1)
+        If c = 0 Then Return Left$(s, i - 1)
+        Mid$(s, i, 1) = ChrW$(c)
+    Next
+    Return s
+End Function
+
+'The same for text somewhere else
+Private Function xofStrAt(ByVal p As LongPtr) As String
+    Dim b() As Byte
+    Dim n As Long
+    If p = 0 Then Return ""
+    n = lstrlenA(ByVal p)
+    If n = 0 Then Return ""
+    ReDim b(0 To n - 1)
+    CopyMemory b(0), ByVal p, n
+    Return xofStr(b, 0, n)
+End Function
+
+'A copy of n bytes with a 0 behind them. 0 if there is no memory.
+Private Function xofCopy(ByVal pSrc As LongPtr, ByVal n As Long) As LongPtr
+    Dim p As LongPtr
+    p = xofAlloc(n + 1)
+    If p <> 0 AndAlso n > 0 Then CopyMemory ByVal p, ByVal pSrc, n
+    Return p
+End Function
+
+'Room for n elements at least
+Private Sub xofGrowBytes(ByRef b() As Byte, ByVal n As Long)
+    If n - 1 > UBound(b) Then ReDim Preserve b(0 To If(n < &H40000000, 2 * n, n))
+End Sub
+
+Private Sub xofGrowLongs(ByRef a() As Long, ByVal n As Long)
+    If n - 1 > UBound(a) Then ReDim Preserve a(0 To If(n < &H8000000, 2 * n, n))
+End Sub
+
+Private Function xofSameId(ByRef a As UUID, ByRef b As UUID) As Boolean
+    If a.Data1 <> b.Data1 Then Return False
+    Return IsEqualIID(a, b) <> 0
+End Function
+
+Private Function xofIsNullId(ByRef id As UUID) As Boolean
+    Dim Null0 As UUID
+    Return xofSameId(id, Null0)
+End Function
+
+'What an error comes down to as the return value of a method
+Private Function xofErrHr(ByVal n As Long) As Long
+    If n < 0 Then Return n
+    Return If(n = 7, DXFILEERR_BADALLOC, DXFILEERR_INTERNALERROR)
+End Function
+
+' ---------------------------------------------------------------------------------------
+'  IDirectXFileData, IDirectXFileDataReference and IDirectXFileBinary
+' ---------------------------------------------------------------------------------------
+
+Private Sub xofNodeFree(ByRef This As XOFNODE)
+    Dim i As Long
+    For i = 0 To This.cChild - 1
+        xofRelease ByVal This.Child(i)
+    Next
+    This.cChild = 0
+    Erase This.Child
+    CoTaskMemFree This.pData
+    CoTaskMemFree This.pText
+    CoTaskMemFree This.pMime
+    If This.pFile <> 0 Then xofFileUnuse ByVal This.pFile
+    This.Name = vbNullString
+    CoTaskMemFree VarPtr(This)
+End Sub
+
+'Puts an object into another one, which gets the reference
+Private Sub xofNodeAdd(ByRef This As XOFNODE, ByVal pChild As LongPtr)
+    If This.cChild = 0 Then
+        ReDim This.Child(0 To 3)
+    ElseIf This.cChild > UBound(This.Child) Then
+        ReDim Preserve This.Child(0 To 2 * This.cChild)
+    End If
+    This.Child(This.cChild) = pChild
+    This.cChild += 1
+End Sub
+
+Private Sub xofNodeSetName(ByRef This As XOFNODE, ByVal sName As String, ByRef id As UUID)
+    This.Name = sName
+    This.Id = id
+End Sub
+
+'A copy of cb bytes for the object
+Private Function xofNodeSetData(ByRef This As XOFNODE, ByVal pSrc As LongPtr, ByVal cb As Long) As Boolean
+    This.pData = xofCopy(pSrc, cb)
+    If This.pData = 0 Then Return False
+    This.cbData = cb
+    This.cbHave = cb
+    Return True
+End Function
+
+Private Function xofNodeGetName(ByRef This As XOFNODE, ByVal pstrNameBuf As LongPtr, ByRef pdwBufLen As Long) As Long
+    Dim i As Long, n As Long
+    If VarPtr(pdwBufLen) = 0 Then Return DXFILEERR_BADVALUE
+    If Len(This.Name) > 0 AndAlso This.Hdr.Kind <> XOFOBJ_REF Then n = Len(This.Name) + 1
+    If pstrNameBuf <> 0 Then
+        'the length is unsigned
+        If pdwBufLen >= 0 AndAlso pdwBufLen < n Then Return DXFILEERR_BADVALUE
+        If pdwBufLen <> 0 Then
+            For i = 1 To n - 1
+                xofPutByte(pstrNameBuf + i - 1, AscW(Mid$(This.Name, i, 1)))
+            Next
+            xofPutByte(pstrNameBuf + If(n = 0, 0&, n - 1), 0)
+        End If
+    End If
+    pdwBufLen = n
+    Return S_OK
+End Function
+
+Private Sub xofPutByte(ByVal p As LongPtr, ByVal v As Long)
+    Dim b As Byte
+    b = CByte(v And 255)
+    CopyMemory ByVal p, b, 1
+End Sub
+
+Private Function xofNodeGetId(ByRef This As XOFNODE, ByRef pguid As UUID) As Long
+    Dim id As UUID
+    If VarPtr(pguid) = 0 Then Return DXFILEERR_BADVALUE
+    If This.Hdr.Kind <> XOFOBJ_REF Then id = This.Id
+    pguid = id
+    Return S_OK
+End Function
+
+Private Function xofDataGetData(ByRef This As XOFNODE, ByVal szMember As LongPtr, ByRef pcbSize As Long, ByRef ppvData As LongPtr) As Long
+    Dim hr As Long
+    If VarPtr(pcbSize) = 0 OrElse VarPtr(ppvData) = 0 Then Return DXFILEERR_BADVALUE
+    If szMember = 0 Then
+        pcbSize = This.cbData
+        ppvData = This.pData
+        Return S_OK
+    End If
+    AcquireSRWLockExclusive m_Lock
+    hr = xofFindMember(This.iTmpl, This.pData, This.cbData, xofStrAt(szMember), pcbSize, ppvData)
+    ReleaseSRWLockExclusive m_Lock
+    Return hr
+End Function
+
+Private Function xofDataGetType(ByRef This As XOFNODE, ByRef ppguid As LongPtr) As Long
+    If VarPtr(ppguid) = 0 Then Return DXFILEERR_BADVALUE
+    AcquireSRWLockExclusive m_Lock
+    ppguid = m_Tmpl(This.iTmpl).pId
+    ReleaseSRWLockExclusive m_Lock
+    Return S_OK
+End Function
+
+Private Function xofDataGetNextObject(ByRef This As XOFNODE, ByVal ppChildObj As LongPtr) As Long
+    Dim p As LongPtr
+    If ppChildObj = 0 Then Return DXFILEERR_BADVALUE
+    xofClear ppChildObj
+    AcquireSRWLockExclusive m_Lock
+    If This.iNext < This.cChild Then
+        p = This.Child(This.iNext)
+        This.iNext += 1
+    End If
+    xofOut(ppChildObj, p)
+    ReleaseSRWLockExclusive m_Lock
+    Return If(p = 0, DXFILEERR_NOMOREOBJECTS, S_OK)
+End Function
+
+'Whether p is a data object, and one of this module
+Private Function xofIsData(ByVal p As LongPtr) As Boolean
+    Dim pVtbl As LongPtr
+    CopyMemory pVtbl, ByVal p, LenB(Of LongPtr)
+    Return pVtbl = VarPtr(m_vtData(0))
+End Function
+
+Private Function xofDataAddDataObject(ByRef This As XOFNODE, ByVal pDataObj As LongPtr) As Long
+    If pDataObj = 0 Then Return DXFILEERR_BADVALUE
+    If Not xofIsData(pDataObj) OrElse pDataObj = VarPtr(This) Then Return DXFILEERR_BADOBJECT
+    Return xofDataAdd(This, pDataObj, True)
+End Function
+
+'Adds an object. bShared: someone else has a reference to it.
+Private Function xofDataAdd(ByRef This As XOFNODE, ByVal p As LongPtr, ByVal bShared As Boolean) As Long
+    Dim hr As Long
+    AcquireSRWLockExclusive m_Lock
+    On Error GoTo Failed
+    xofNodeAdd(This, p)
+    If bShared Then xofAddRef ByVal p
+    ReleaseSRWLockExclusive m_Lock
+    Return S_OK
+Failed:
+    hr = xofErrHr(Err.Number)
+    If Not bShared Then xofRelease ByVal p
+    ReleaseSRWLockExclusive m_Lock
+    Return hr
+End Function
+
+Private Function xofDataAddDataReference(ByRef This As XOFNODE, ByVal szRef As LongPtr, ByRef pguid As UUID) As Long
+    Dim p As LongPtr
+    Dim id As UUID
+    Dim s As String
+    If VarPtr(pguid) <> 0 Then id = pguid
+    s = xofStrAt(szRef)
+    If Len(s) = 0 AndAlso xofIsNullId(id) Then Return DXFILEERR_BADVALUE
+    p = xofObjNew(XOFOBJ_REF, LenB(Of XOFNODE))
+    If p = 0 Then Return DXFILEERR_BADALLOC
+    xofNodeSetName(ByVal p, s, id)
+    Return xofDataAdd(This, p, False)
+End Function
+
+'The original keeps pvData and reads it when the object is saved. This makes a copy.
+Private Function xofDataAddBinaryObject(ByRef This As XOFNODE, ByVal szName As LongPtr, ByRef pguid As UUID, ByVal szMimeType As LongPtr, ByVal pvData As LongPtr, ByVal cbSize As Long) As Long
+    Dim p As LongPtr
+    Dim id As UUID
+    If pvData = 0 OrElse cbSize = 0 Then Return DXFILEERR_BADVALUE
+    If cbSize < 0 Then Return DXFILEERR_BADALLOC
+    If VarPtr(pguid) <> 0 Then id = pguid
+    p = xofObjNew(XOFOBJ_BINARY, LenB(Of XOFNODE))
+    If p = 0 Then Return DXFILEERR_BADALLOC
+    xofNodeSetName(ByVal p, xofStrAt(szName), id)
+    If Not xofBinaryInit(ByVal p, szMimeType, If(szMimeType = 0, 0&, lstrlenA(ByVal szMimeType)), pvData, cbSize) Then
+        xofObjRelease ByVal p
+        Return DXFILEERR_BADALLOC
+    End If
+    Return xofDataAdd(This, p, False)
+End Function
+
+Private Function xofRefResolve(ByRef This As XOFNODE, ByVal ppDataObj As LongPtr) As Long
+    Dim p As LongPtr
+    Dim hr As Long
+    If ppDataObj = 0 Then Return DXFILEERR_BADVALUE
+    xofClear ppDataObj
+    'one that was made with AddDataReference is not in a file. Nor is there anything to find once the enum object is gone.
+    If This.pFile = 0 Then Return DXFILEERR_NOTFOUND
+    If Len(This.Name) = 0 AndAlso xofIsNullId(This.Id) Then Return DXFILEERR_BADVALUE
+    AcquireSRWLockExclusive m_Lock
+    hr = xofFind(ByVal This.pFile, This.Name, Not xofIsNullId(This.Id), This.Id, p)
+    If p <> 0 Then xofNodeRewind ByVal p
+    xofOut(ppDataObj, p)
+    ReleaseSRWLockExclusive m_Lock
+    Return hr
+End Function
+
+Private Sub xofNodeRewind(ByRef This As XOFNODE)
+    This.iNext = 0
+End Sub
+
+Private Function xofBinaryInit(ByRef This As XOFNODE, ByVal pMime As LongPtr, ByVal cchMime As Long, ByVal pData As LongPtr, ByVal cb As Long) As Boolean
+    If pMime <> 0 Then
+        This.pMime = xofCopy(pMime, cchMime)
+        If This.pMime = 0 Then Return False
+    End If
+    Return xofNodeSetData(This, pData, cb)
+End Function
+
+Private Function xofBinaryGetSize(ByRef This As XOFNODE, ByRef pcbSize As Long) As Long
+    If VarPtr(pcbSize) = 0 Then Return DXFILEERR_BADVALUE
+    pcbSize = This.cbData
+    Return S_OK
+End Function
+
+Private Function xofBinaryGetMimeType(ByRef This As XOFNODE, ByRef pszMimeType As LongPtr) As Long
+    If VarPtr(pszMimeType) = 0 Then Return DXFILEERR_BADVALUE
+    pszMimeType = This.pMime
+    Return S_OK
+End Function
+
+Private Function xofBinaryRead(ByRef This As XOFNODE, ByVal pvData As LongPtr, ByVal cbSize As Long, ByRef pcbRead As Long) As Long
+    Dim n As Long, hr As Long
+    If pvData = 0 OrElse VarPtr(pcbRead) = 0 Then Return DXFILEERR_BADVALUE
+    hr = DXFILEERR_NOMOREDATA
+    AcquireSRWLockExclusive m_Lock
+    n = This.cbHave - This.iNext
+    If n > 0 Then
+        'the size is unsigned
+        If cbSize >= 0 AndAlso cbSize < n Then n = cbSize
+        If n > 0 Then CopyMemory ByVal pvData, ByVal This.pData + This.iNext, n
+        This.iNext += n
+        pcbRead = n
+        hr = S_OK
+    End If
+    ReleaseSRWLockExclusive m_Lock
+    Return hr
+End Function
+
+' ---------------------------------------------------------------------------------------
+'  Templates
+'
+'  They describe what is in the objects of a type. There is one list for everything in the process, as in the original,
+'  and what is in it stays. That makes three more lists, for the members, the dimensions and the restrictions.
+' ---------------------------------------------------------------------------------------
+
+Private Type XOFTMPL
+    Name As String
+    Key As String                   'the name in capitals: case does not matter
+    pId As LongPtr                  'the GUID, for GetType at a place where it can stay
+    iMem As Long                    'the first member in m_Mem
+    cMem As Long
+    Kind As Long                    'XOFTM_...
+    iOpt As Long                    'the first restriction in m_Opt
+    cOpt As Long
+    cbFixed As Long                 'the size of an object, or 0 if that depends on its data
+    bConvert As Boolean             'whether there are members that take another number of bytes than 4 (in 32 bit)
+    Depth As Long                   'templates in it, one in the other
+End Type
+
+Private Const XOFTM_OPEN As Long = 0            '[...]: can have any objects in it
+Private Const XOFTM_CLOSED As Long = 1          'none
+Private Const XOFTM_RESTRICTED As Long = 2      '[names]: those
+
+Private Type XOFMEMBER
+    Name As String
+    Key As String
+    Code As Long                    'XOFT_...
+    iTmpl As Long                   'the template, for XOFT_TEMPLATE
+    iDim As Long                    'the first dimension in m_Dim
+    cDim As Long                    '0 = not an array
+    Last As Long                    'the last value of the member that was read or written: the size of arrays
+End Type
+
+Private Type XOFDIM
+    n As Long                       'the size of the array, or 0 if a member says it
+    iMem As Long                    'that member in m_Mem, or -1 if it does not exist
+    Name As String
+End Type
+
+Private Type XOFRESTRICTION
+    Name As String
+    Id As UUID
+End Type
+
+Private m_Tmpl() As XOFTMPL
+Private m_cTmpl As Long
+Private m_Mem() As XOFMEMBER
+Private m_cMem As Long
+Private m_Dim() As XOFDIM
+Private m_cDim As Long
+Private m_Opt() As XOFRESTRICTION
+Private m_cOpt As Long
+
+'Types of members. For the last three the original has names, but it cannot save them (DXFILEERR_NOTDONEYET).
+Private Const XOFT_WORD As Long = 0
+Private Const XOFT_DWORD As Long = 1
+Private Const XOFT_FLOAT As Long = 2
+Private Const XOFT_DOUBLE As Long = 3
+Private Const XOFT_CHAR As Long = 4
+Private Const XOFT_UCHAR As Long = 5
+Private Const XOFT_BYTE As Long = 6
+Private Const XOFT_SWORD As Long = 7
+Private Const XOFT_SDWORD As Long = 8
+Private Const XOFT_STRING As Long = 9
+Private Const XOFT_CSTRING As Long = 10
+Private Const XOFT_UNICODE As Long = 11
+Private Const XOFT_ULONGLONG As Long = 12
+Private Const XOFT_TEMPLATE As Long = 13
+
+'How deep things can be in each other. The original stops at about 100 objects.
+Private Const XOF_MAXDEPTH As Long = 500
+
+Private Function xofTypeName(ByVal Code As Long) As String
+    Select Case Code
+        Case XOFT_WORD: Return "WORD"
+        Case XOFT_DWORD: Return "DWORD"
+        Case XOFT_FLOAT: Return "FLOAT"
+        Case XOFT_DOUBLE: Return "DOUBLE"
+        Case XOFT_CHAR: Return "CHAR"
+        Case XOFT_UCHAR: Return "UCHAR"
+        Case XOFT_BYTE: Return "BYTE"
+        Case XOFT_SWORD: Return "SWORD"
+        Case XOFT_SDWORD: Return "SDWORD"
+        Case XOFT_STRING: Return "STRING"
+        Case XOFT_CSTRING: Return "CSTRING"
+        Case XOFT_UNICODE: Return "UNICODE"
+        Case XOFT_ULONGLONG: Return "ULONGLONG"
+    End Select
+    Return ""
+End Function
+
+'Bytes of one value in the data of an object. A string is a pointer.
+Private Function xofTypeSize(ByVal Code As Long) As Long
+    Select Case Code
+        Case XOFT_WORD, XOFT_SWORD
+            Return 2
+        Case XOFT_CHAR, XOFT_UCHAR, XOFT_BYTE
+            Return 1
+        Case XOFT_DOUBLE, XOFT_ULONGLONG
+            Return 8
+        Case XOFT_STRING, XOFT_CSTRING, XOFT_UNICODE
+            Return LenB(Of LongPtr)
+    End Select
+    Return 4
+End Function
+
+'The index of a template, or -1
+Private Function xofFindTemplate(ByVal sName As String) As Long
+    Dim i As Long
+    Dim s As String
+    s = UCase$(sName)
+    For i = 0 To m_cTmpl - 1
+        If m_Tmpl(i).Key = s Then Return i
+    Next
+    Return -1
+End Function
+
+Private Function xofFindTemplateId(ByRef id As UUID) As Long
+    Dim i As Long
+    For i = 0 To m_cTmpl - 1
+        If xofSameId(ByVal m_Tmpl(i).pId, id) Then Return i
+    Next
+    Return -1
+End Function
+
+'Whether an object can be in objects of template iTmpl
+Private Function xofAllows(ByVal iTmpl As Long, ByRef Child As XOFNODE) As Boolean
+    Dim i As Long
+    Dim s As String
+    If m_Tmpl(iTmpl).Kind = XOFTM_OPEN Then Return True
+    If Child.Hdr.Kind = XOFOBJ_REF Then Return m_Tmpl(iTmpl).Kind <> XOFTM_CLOSED
+    s = "BINARY"
+    If Child.Hdr.Kind = XOFOBJ_DATA Then s = m_Tmpl(Child.iTmpl).Key
+    For i = m_Tmpl(iTmpl).iOpt To m_Tmpl(iTmpl).iOpt + m_Tmpl(iTmpl).cOpt - 1
+        If UCase$(m_Opt(i).Name) = s Then Return True
+    Next
+    Return False
+End Function
+
+'The number of values of an array member, iMem being its index in m_Mem. It can depend on members that come before it.
+Private Function xofCount(ByVal iMem As Long, ByRef n As LongLong) As Long
+    Dim i As Long
+    Dim v As LongLong
+    n = 1
+    For i = m_Mem(iMem).iDim To m_Mem(iMem).iDim + m_Mem(iMem).cDim - 1
+        v = m_Dim(i).n
+        If v = 0 Then
+            If Len(m_Dim(i).Name) = 0 Then Return DXFILEERR_BADARRAYSIZE
+            If m_Dim(i).iMem < 0 Then Return DXFILEERR_BADDATAREFERENCE
+            v = m_Mem(m_Dim(i).iMem).Last
+        End If
+        If v < 0 Then v = v + &H100000000^      'unsigned
+        n = n * v
+        If n > &H7FFFFFFF^ Then n = &H7FFFFFFF^
+    Next
+    Return S_OK
+End Function
+
+'Moves p behind the member iMem, or behind all members of template iTmpl if that is negative
+Private Function xofSkip(ByVal iTmpl As Long, ByVal iMem As Long, ByRef p As LongPtr, ByVal pEnd As LongPtr) As Long
+    Dim i As Long, k As Long, cb As Long, hr As Long
+    Dim n As LongLong
+    Dim q As LongPtr
+    If iMem < 0 Then
+        For i = m_Tmpl(iTmpl).iMem To m_Tmpl(iTmpl).iMem + m_Tmpl(iTmpl).cMem - 1
+            hr = xofSkip(iTmpl, i, p, pEnd)
+            If hr <> S_OK Then Return hr
+        Next
+        Return S_OK
+    End If
+    hr = xofCount(iMem, n)
+    If hr <> S_OK Then Return hr
+    If m_Mem(iMem).Code = XOFT_TEMPLATE Then
+        k = m_Mem(iMem).iTmpl
+        cb = m_Tmpl(k).cbFixed
+        If cb = 0 Then
+            Do While n > 0
+                q = p
+                hr = xofSkip(k, -1, p, pEnd)
+                If hr <> S_OK Then Return hr
+                If p = q Then Exit Do           'there is nothing in the objects of this template
+                n -= 1
+            Loop
+            Return S_OK
+        End If
+    Else
+        cb = xofTypeSize(m_Mem(iMem).Code)
+    End If
+    If n * cb > pEnd - p Then Return DXFILEERR_BADARRAYSIZE
+    If n > 0 AndAlso m_Mem(iMem).Code <> XOFT_TEMPLATE Then m_Mem(iMem).Last = xofPeek(p, m_Mem(iMem).Code)
+    p += CLngPtr(n * cb)
+    Return S_OK
+End Function
+
+'A value in the data of an object. That of a float are its bits.
+Private Function xofPeek(ByVal p As LongPtr, ByVal Code As Long) As Long
+    Dim v As Long, cb As Long
+    If Code = XOFT_DOUBLE Then Return xofBitsAt(p)
+    cb = xofTypeSize(Code)
+    CopyMemory v, ByVal p, If(cb > 4, 4&, cb)
+    If Code = XOFT_CHAR AndAlso v > 127 Then v -= 256
+    Return v
+End Function
+
+'Where a member is in the data of an object of template iTmpl
+Private Function xofFindMember(ByVal iTmpl As Long, ByVal pData As LongPtr, ByVal cbData As Long, ByVal sName As String, ByRef cb As Long, ByRef pMember As LongPtr) As Long
+    Dim p As LongPtr, q As LongPtr
+    Dim i As Long, hr As Long
+    Dim s As String
+    s = UCase$(sName)
+    p = pData
+    For i = m_Tmpl(iTmpl).iMem To m_Tmpl(iTmpl).iMem + m_Tmpl(iTmpl).cMem - 1
+        q = p
+        hr = xofSkip(iTmpl, i, p, pData + cbData)
+        If hr <> S_OK Then Return hr
+        If m_Mem(i).Key = s Then
+            cb = CLng(p - q)
+            pMember = q
+            Return S_OK
+        End If
+    Next
+    Return DXFILEERR_BADDATAREFERENCE
+End Function
+
+'--- reading templates
+
+'Reads a template, whose first token was the last one: TEMPLATE name { GUID members [ restrictions ] }
+Private Function xofParseTemplate(ByRef F As XOFFILE) As Boolean
+    Dim T As XOFTMPL
+    Dim id As UUID
+    Dim Tok As Long, i As Long, cMem As Long, cDim As Long, cOpt As Long
+    Dim bAny As Boolean
+    If xofToken(F) <> XOFTK_NAME Then Return False
+    T.Name = F.sTok
+    T.Key = UCase$(T.Name)
+    If xofToken(F) <> XOFTK_OBRACE Then Return False
+    If xofToken(F) <> XOFTK_GUID Then Return False
+    id = F.idTok
+
+    'the lists get longer, but nothing in them counts before m_cMem and the like are changed
+    cMem = m_cMem
+    cDim = m_cDim
+    cOpt = m_cOpt
+    T.iMem = m_cMem
+    T.iOpt = m_cOpt
+    T.Kind = XOFTM_CLOSED
+    Do
+        Tok = xofToken(F)
+        Select Case Tok
+            Case XOFTK_NAME, XOFTK_TYPE, XOFTK_BINARY, XOFTK_ARRAY
+                i = xofParseMember(F, Tok = XOFTK_ARRAY, T.iMem, cMem, cDim)
+                If i < 0 Then Return False
+                cMem += i
+                bAny = True
+            Case XOFTK_OBRACKET
+                T.Kind = xofParseRestrictions(F, cOpt)
+                If T.Kind < 0 Then Return False
+                If xofToken(F) <> XOFTK_CBRACE Then Return False
+                Exit Do
+            Case XOFTK_CBRACE
+                If Not bAny Then Return False
+                Exit Do
+            Case Else
+                Return False
+        End Select
+    Loop
+    T.cMem = cMem - T.iMem
+    T.cOpt = cOpt - T.iOpt
+    'one that is known already does not change
+    If xofFindTemplate(T.Name) >= 0 Then Return True
+    If Not xofMeasure(T) Then Return False
+
+    T.pId = xofCopy(VarPtr(id), 16)
+    If T.pId = 0 Then Return False
+    If m_cTmpl = 0 Then
+        ReDim m_Tmpl(0 To 31)
+    ElseIf m_cTmpl > UBound(m_Tmpl) Then
+        ReDim Preserve m_Tmpl(0 To 2 * m_cTmpl)
+    End If
+    m_Tmpl(m_cTmpl) = T
+    m_cTmpl += 1
+    m_cMem = cMem
+    m_cDim = cDim
+    m_cOpt = cOpt
+    Return True
+End Function
+
+'Sets cbFixed, bConvert and Depth of a template
+Private Function xofMeasure(ByRef T As XOFTMPL) As Boolean
+    Dim i As Long, k As Long, cb As Long
+    Dim n As LongLong, nSum As LongLong
+    Dim bFixed As Boolean
+    bFixed = True
+    For i = T.iMem To T.iMem + T.cMem - 1
+        If m_Mem(i).Code = XOFT_TEMPLATE Then
+            k = m_Mem(i).iTmpl
+            If m_Tmpl(k).bConvert Then T.bConvert = True
+            If m_Tmpl(k).Depth >= T.Depth Then T.Depth = m_Tmpl(k).Depth + 1
+            cb = m_Tmpl(k).cbFixed
+            If cb = 0 Then bFixed = False
+        Else
+            cb = xofTypeSize(m_Mem(i).Code)
+            If cb <> 4 AndAlso (m_Mem(i).Code < XOFT_STRING OrElse m_Mem(i).Code = XOFT_ULONGLONG) Then T.bConvert = True
+        End If
+        For k = m_Mem(i).iDim To m_Mem(i).iDim + m_Mem(i).cDim - 1
+            If m_Dim(k).n <= 0 Then bFixed = False
+        Next
+        If bFixed AndAlso xofCount(i, n) = S_OK Then
+            nSum += n * cb
+            If nSum > &HFFFFFF^ Then bFixed = False
+        End If
+    Next
+    If bFixed Then T.cbFixed = CLng(nSum)
+    Return T.Depth <= XOF_MAXDEPTH
+End Function
+
+'Reads a member, whose first token was the last one: type [name] ;  or  ARRAY type name [size] ... ;
+'Puts it in m_Mem(iMem) and returns 1. -1 is an error, and 0 a member that does not count.
+Private Function xofParseMember(ByRef F As XOFFILE, ByVal bArray As Boolean, ByVal iFirst As Long, ByVal iMem As Long, ByRef cDim As Long) As Long
+    Dim M As XOFMEMBER
+    Dim sType As String, sKey As String
+    Dim Tok As Long, i As Long
+    M.Code = -1
+    M.iDim = cDim
+    If bArray Then
+        Tok = xofToken(F)
+        If Tok <> XOFTK_NAME AndAlso Tok <> XOFTK_TYPE AndAlso Tok <> XOFTK_BINARY Then Return -1
+    End If
+    sType = F.sTok
+    sKey = UCase$(sType)
+    For i = XOFT_WORD To XOFT_ULONGLONG
+        If sKey = xofTypeName(i) Then M.Code = i
+    Next
+    If M.Code < 0 Then
+        M.iTmpl = xofFindTemplate(sType)
+        If M.iTmpl >= 0 Then M.Code = XOFT_TEMPLATE
+    End If
+
+    Tok = xofToken(F)
+    If Tok = XOFTK_NAME Then
+        M.Name = F.sTok
+        M.Key = UCase$(M.Name)
+        Tok = xofToken(F)
+    ElseIf bArray Then
+        Return -1
+    End If
+    If bArray Then
+        If Tok <> XOFTK_OBRACKET Then Return -1
+        Do
+            If Not xofParseDimension(F, iFirst, iMem, cDim) Then Return -1
+            M.cDim += 1
+            Tok = xofToken(F)
+        Loop While Tok = XOFTK_OBRACKET
+    End If
+    If Tok <> XOFTK_SEMICOLON Then Return -1
+
+    If M.Code < 0 Then
+        'an unknown type is an error, except for this one, a slip of the pen in the templates of Direct3D Retained Mode
+        If bArray AndAlso sType = "indexColor" Then Return 0
+        Return -1
+    End If
+    If iMem = 0 Then
+        ReDim m_Mem(0 To 127)
+    ElseIf iMem > UBound(m_Mem) Then
+        ReDim Preserve m_Mem(0 To 2 * iMem)
+    End If
+    m_Mem(iMem) = M
+    Return 1
+End Function
+
+'Reads a dimension of an array behind its bracket. The size is a number, or the name of a member that comes before (iFirst to iMem - 1).
+Private Function xofParseDimension(ByRef F As XOFFILE, ByVal iFirst As Long, ByVal iMem As Long, ByRef cDim As Long) As Boolean
+    Dim D As XOFDIM
+    Dim i As Long
+    D.iMem = -1
+    Select Case xofToken(F)
+        Case XOFTK_INTEGER
+            D.n = If(F.bText, xofInteger(F, F.iTok), F.lTok)
+        Case XOFTK_NAME
+            D.Name = F.sTok
+            For i = iMem - 1 To iFirst Step -1
+                If m_Mem(i).Key = UCase$(D.Name) Then D.iMem = i
+            Next
+        Case Else
+            Return False
+    End Select
+    If cDim = 0 Then
+        ReDim m_Dim(0 To 63)
+    ElseIf cDim > UBound(m_Dim) Then
+        ReDim Preserve m_Dim(0 To 2 * cDim)
+    End If
+    m_Dim(cDim) = D
+    cDim += 1
+    Return xofToken(F) = XOFTK_CBRACKET
+End Function
+
+'Reads what is in the brackets at the end of a template: ...  or  names of templates, or BINARY. Returns XOFTM_... or -1.
+Private Function xofParseRestrictions(ByRef F As XOFFILE, ByRef cOpt As Long) As Long
+    Dim R As XOFRESTRICTION
+    Dim Null0 As XOFRESTRICTION
+    Dim Tok As Long, i As Long
+    Dim bName As Boolean
+    Tok = xofToken(F)
+    If Tok = XOFTK_DOT Then
+        If xofToken(F) <> XOFTK_DOT Then Return -1
+        If xofToken(F) <> XOFTK_DOT Then Return -1
+        If xofToken(F) <> XOFTK_CBRACKET Then Return -1
+        Return XOFTM_OPEN
+    End If
+    Do
+        If Tok <> XOFTK_NAME AndAlso Tok <> XOFTK_BINARY Then Return -1
+        R = Null0
+        R.Name = F.sTok
+        i = xofFindTemplate(R.Name)
+        bName = (Tok = XOFTK_NAME)
+        Tok = xofToken(F)
+        If bName AndAlso Tok = XOFTK_GUID Then
+            If i < 0 Then i = xofFindTemplateId(F.idTok)
+            Tok = xofToken(F)
+        End If
+        If i >= 0 Then
+            R.Name = m_Tmpl(i).Name
+            CopyMemory R.Id, ByVal m_Tmpl(i).pId, 16
+        ElseIf UCase$(R.Name) = "BINARY" Then
+            'in binary files this can be a name too
+            R.Name = "BINARY"
+        Else
+            Return -1
+        End If
+        If Tok = XOFTK_COMMA Then Tok = xofToken(F)
+        If cOpt = 0 Then
+            ReDim m_Opt(0 To 31)
+        ElseIf cOpt > UBound(m_Opt) Then
+            ReDim Preserve m_Opt(0 To 2 * cOpt)
+        End If
+        m_Opt(cOpt) = R
+        cOpt += 1
+    Loop Until Tok = XOFTK_CBRACKET
+    Return XOFTM_RESTRICTED
+End Function
+
+' ---------------------------------------------------------------------------------------
+'  Tokens
+' ---------------------------------------------------------------------------------------
+
+'The numbers are those in binary files. XOFTK_TYPE stands for the names of the types there, XOFTK_BAD for what does not belong there.
+Private Const XOFTK_END As Long = 0
+Private Const XOFTK_NAME As Long = 1
+Private Const XOFTK_STRING As Long = 2
+Private Const XOFTK_INTEGER As Long = 3
+Private Const XOFTK_FLOAT As Long = 4
+Private Const XOFTK_GUID As Long = 5
+Private Const XOFTK_INTEGER_LIST As Long = 6
+Private Const XOFTK_FLOAT_LIST As Long = 7
+Private Const XOFTK_OBRACE As Long = 10
+Private Const XOFTK_CBRACE As Long = 11
+Private Const XOFTK_OPAREN As Long = 12
+Private Const XOFTK_CPAREN As Long = 13
+Private Const XOFTK_OBRACKET As Long = 14
+Private Const XOFTK_CBRACKET As Long = 15
+Private Const XOFTK_DOT As Long = 18
+Private Const XOFTK_COMMA As Long = 19
+Private Const XOFTK_SEMICOLON As Long = 20
+Private Const XOFTK_TEMPLATE As Long = 31
+Private Const XOFTK_TYPE As Long = 40
+Private Const XOFTK_ARRAY As Long = 52
+Private Const XOFTK_BINARY As Long = 54
+Private Const XOFTK_BINARY_RESOURCE As Long = 55
+Private Const XOFTK_RESOURCE As Long = 254      'behind { BINARY }: where the bytes are, how many and of what type
+Private Const XOFTK_BAD As Long = 255
+
+'Reads the next token
+Private Function xofToken(ByRef F As XOFFILE) As Long
+    If F.bText Then Return xofTokenText(F)
+    Return xofTokenBinary(F)
+End Function
+
+Private Function xofTokenText(ByRef F As XOFFILE) As Long
+    Dim i As Long, c As Long
+    i = F.iPos
+    Do
+        If i >= F.cb Then
+            F.iPos = F.cb
+            Return XOFTK_END
+        End If
+        c = F.Src(i)
+        If c = 35 OrElse (c = 47 AndAlso F.Src(i + 1) = 47) Then
+            'a comment, # or //
+            Do While i < F.cb AndAlso F.Src(i) <> 10
+                i += 1
+            Loop
+        ElseIf c <> 32 AndAlso (c < 9 OrElse c > 13) Then
+            Exit Do
+        Else
+            i += 1
+        End If
+    Loop
+    Select Case c
+        Case 48 To 57, 43, 45
+            Return xofTokenNumber(F, i)
+        Case 65 To 90, 97 To 122, 95
+            Return xofTokenName(F, i)
+        Case 34
+            Return xofTokenString(F, i + 1)
+        Case 60
+            Return xofTokenGuid(F, i + 1)
+    End Select
+    F.iPos = i + 1
+    Select Case c
+        Case 59: Return XOFTK_SEMICOLON
+        Case 44: Return XOFTK_COMMA
+        Case 123: Return XOFTK_OBRACE
+        Case 125: Return XOFTK_CBRACE
+        Case 91: Return XOFTK_OBRACKET
+        Case 93: Return XOFTK_CBRACKET
+        Case 46: Return XOFTK_DOT
+        Case 40: Return XOFTK_OPAREN
+        Case 41: Return XOFTK_CPAREN
+    End Select
+    Return XOFTK_BAD
+End Function
+
+'A name in a text file, or a word that means something. The first character is at i.
+Private Function xofTokenName(ByRef F As XOFFILE, ByVal i As Long) As Long
+    Dim iFirst As Long, c As Long
+    iFirst = i
+    Do
+        i += 1
+        c = F.Src(i)            'at the end this is the 0
+    Loop While (c >= 97 AndAlso c <= 122) OrElse (c >= 65 AndAlso c <= 90) OrElse (c >= 48 AndAlso c <= 57) OrElse c = 95 OrElse c = 45
+    F.iPos = i
+    F.sTok = xofStr(F.Src, iFirst, i - iFirst)
+    Select Case UCase$(F.sTok)
+        Case "WORD", "DWORD", "FLOAT", "DOUBLE", "CHAR", "UCHAR", "SWORD", "SDWORD", "STRING", "UNICODE", "CSTRING", "ULONGLONG"
+            Return XOFTK_TYPE
+        Case "TEMPLATE"
+            Return XOFTK_TEMPLATE
+        Case "ARRAY"
+            Return XOFTK_ARRAY
+        Case "BINARY"
+            Return XOFTK_BINARY
+        Case "BINARY_RESOURCE"
+            Return XOFTK_END
+    End Select
+    Return XOFTK_NAME
+End Function
+
+Private Function xofIsDigit(ByVal c As Long) As Boolean
+    Return c >= 48 AndAlso c <= 57
+End Function
+
+'A number in a text file. With a point it is a float, and F.lTok gets the bits of it. For an integer F.iTok says where it is.
+Private Function xofTokenNumber(ByRef F As XOFFILE, ByVal i As Long) As Long
+    F.iTok = i
+    If Not xofIsDigit(F.Src(i)) Then i += 1
+    Do While xofIsDigit(F.Src(i))
+        i += 1
+    Loop
+    F.iPos = i
+    If F.Src(i) <> 46 Then Return XOFTK_INTEGER
+    F.lTok = xofFloat(F, F.iTok, F.iPos)
+    Return XOFTK_FLOAT
+End Function
+
+'The integer at i in a text file. One that is too large wraps around.
+Private Function xofInteger(ByRef F As XOFFILE, ByVal i As Long) As Long
+    Dim v As LongLong
+    Dim c As Long
+    Dim bMinus As Boolean
+    c = F.Src(i)
+    If Not xofIsDigit(c) Then
+        bMinus = (c = 45)
+        i += 1
+    End If
+    Do While xofIsDigit(F.Src(i))
+        v = (v * 10 + F.Src(i) - 48) And &HFFFFFFFF^
+        i += 1
+    Loop
+    If bMinus Then v = -v And &HFFFFFFFF^
+    If v > &H7FFFFFFF^ Then v = v - &H100000000^
+    Return CLng(v)
+End Function
+
+'The bits of the float at i in a text file. iEnd gets where it ends.
+Private Function xofFloat(ByRef F As XOFFILE, ByVal i As Long, ByRef iEnd As Long) As Long
+    Dim v As LongLong
+    Dim n As Long, e As Long, x As Long, c As Long, bits As Long
+    Dim bMinus As Boolean, bPoint As Boolean, bMinusE As Boolean
+    c = F.Src(i)
+    If c = 43 OrElse c = 45 Then
+        bMinus = (c = 45)
+        i += 1
+    End If
+    'v * 10 ^ e, where v gets the first 18 digits
+    Do
+        c = F.Src(i)
+        If xofIsDigit(c) Then
+            If n < 18 Then
+                v = v * 10 + c - 48
+                If v > 0 Then n += 1
+                If bPoint Then e -= 1
+            ElseIf Not bPoint Then
+                e += 1
+            End If
+        ElseIf c = 46 AndAlso Not bPoint Then
+            bPoint = True
+        Else
+            Exit Do
+        End If
+        i += 1
+    Loop
+    If c = 69 OrElse c = 101 Then
+        i += 1
+        c = F.Src(i)
+        If c = 43 OrElse c = 45 Then
+            bMinusE = (c = 45)
+            i += 1
+        End If
+        Do While xofIsDigit(F.Src(i))
+            If x < 10000 Then x = x * 10 + F.Src(i) - 48
+            i += 1
+        Loop
+        e += If(bMinusE, -x, x)
+    End If
+    iEnd = i
+    bits = xofBits(xofScale(v, e))
+    Return If(bMinus, bits Or &H80000000, bits)
+End Function
+
+'v * 10 ^ e, or 1E+300 if that is too large
+Private Function xofScale(ByVal v As LongLong, ByVal e As Long) As Double
+    Dim d As Double
+    Dim i As Long, n As Long
+    If v = 0 OrElse e < -300 Then Return 0
+    If e > 60 Then Return 1E+300
+    d = CDbl(v)
+    n = If(e < 0, -e, e)
+    Do While n > 0
+        i = If(n > 22, 22&, n)
+        n -= i
+        If e < 0 Then d = d / m_Pow10(i) Else d = d * m_Pow10(i)
+    Loop
+    Return d
+End Function
+
+'The bits of a number as a Single
+Private Function xofBits(ByVal d As Double) As Long
+    Dim f As Single
+    Dim v As Long
+    If d >= 3.4028235677973366E+38 Then Return &H7F800000       'infinity
+    If d <= -3.4028235677973366E+38 Then Return &HFF800000
+    f = CSng(d)
+    CopyMemory v, f, 4
+    Return v
+End Function
+
+'The same for a Double at an address
+Private Function xofBitsAt(ByVal p As LongPtr) As Long
+    Dim d As Double
+    Dim v As Long
+    CopyMemory v, ByVal p + 4, 4
+    'infinity, or not a number
+    If (v And &H7FF00000) = &H7FF00000 Then Return (v And &H80000000) Or If((v And &HFFFFF) <> 0, &H7FC00000, &H7F800000)
+    CopyMemory d, ByVal p, 8
+    Return xofBits(d)
+End Function
+
+'A string in a text file, the first character of which is at i. It goes to F.Txt, where F.lTok says.
+Private Function xofTokenString(ByRef F As XOFFILE, ByVal i As Long) As Long
+    Dim c As Long, k As Long
+    F.lTok = F.nTxt
+    Do
+        If i >= F.cb Then
+            F.iPos = F.cb
+            Return XOFTK_BAD
+        End If
+        c = F.Src(i)
+        i += 1
+        If c = 34 Then Exit Do
+        If c = 92 AndAlso i < F.cb Then
+            c = F.Src(i)
+            i += 1
+            Select Case c
+                Case 110: c = 10            '\n
+                Case 116: c = 9             '\t
+                Case 118: c = 11            '\v
+                Case 98: c = 8              '\b
+                Case 114: c = 13            '\r
+                Case 102: c = 12            '\f
+                Case 101: c = 27            '\e
+                Case 48                     '\0 and up to three octal digits
+                    c = 0
+                    For k = 1 To 3
+                        If F.Src(i) < 48 OrElse F.Src(i) > 55 Then Exit For
+                        c = (c * 8 + F.Src(i) - 48) And 255
+                        i += 1
+                    Next
+            End Select
+        End If
+        xofGrowBytes(F.Txt, F.nTxt + 2)
+        F.Txt(F.nTxt) = CByte(c)
+        F.nTxt += 1
+    Loop
+    xofGrowBytes(F.Txt, F.nTxt + 1)
+    F.Txt(F.nTxt) = 0
+    F.nTxt += 1
+    F.iPos = i
+    Return XOFTK_STRING
+End Function
+
+Private Function xofHex(ByVal c As Long) As Long
+    If c >= 48 AndAlso c <= 57 Then Return c - 48
+    c = c Or 32
+    If c >= 97 AndAlso c <= 102 Then Return c - 87
+    Return -1
+End Function
+
+'A GUID in a text file, <xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx>. The first digit is at i.
+Private Function xofTokenGuid(ByRef F As XOFFILE, ByVal i As Long) As Long
+    Dim b() As Byte
+    Dim k As Long, h As Long, n As Long
+    k = i
+    Do While xofHex(F.Src(k)) >= 0 OrElse F.Src(k) = 45
+        k += 1
+    Loop
+    F.iPos = If(k < F.cb, k + 1, F.cb)
+    If F.Src(k) <> 62 OrElse k - i <> 36 Then Return XOFTK_BAD
+    ReDim b(0 To 15)
+    For k = 0 To 15
+        If k = 4 OrElse k = 6 OrElse k = 8 OrElse k = 10 Then
+            If F.Src(i) <> 45 Then Return XOFTK_BAD
+            i += 1
+        End If
+        h = xofHex(F.Src(i))
+        n = xofHex(F.Src(i + 1))
+        If h < 0 OrElse n < 0 Then Return XOFTK_BAD
+        'the first three parts are numbers, with their lowest byte first in memory
+        b(If(k < 4, 3 - k, If(k < 8, k Xor 1, k))) = CByte(h * 16 + n)
+        i += 2
+    Next
+    CopyMemory F.idTok, b(0), 16
+    Return XOFTK_GUID
+End Function
+
+'The next Long of a binary file. The caller knows that it is there.
+Private Function xofTakeLong(ByRef F As XOFFILE) As Long
+    Dim v As Long
+    CopyMemory v, F.Src(F.iPos), 4
+    F.iPos += 4
+    Return v
+End Function
+
+'The file ends in the middle of a text
+Private Function xofCutOff(ByRef F As XOFFILE) As Long
+    F.iPos = F.cb
+    Return XOFTK_BAD
+End Function
+
+'Moves behind a list of n numbers of cb bytes, or to the end of the file if it has fewer. The original does not move if it gets no memory for
+'4 * n bytes, of which it takes the lower 32 bits only.
+Private Function xofSkipList(ByRef F As XOFFILE, ByVal n As Long, ByVal cb As Long) As Boolean
+    Dim nMax As Long
+    Dim bOk As Boolean
+    nMax = (F.cb - F.iPos) \ cb
+    bOk = n > 0 AndAlso n <= nMax
+    If n = 0 OrElse (n And &H3FFFFFFF) >= &H10000000 Then Return False
+    F.iPos += cb * If(bOk, n, nMax)
+    Return bOk
+End Function
+
+Private Function xofTokenBinary(ByRef F As XOFFILE) As Long
+    Dim Tok As Long, n As Long
+    If F.cb - F.iPos < 2 Then
+        F.iPos = F.cb
+        Return XOFTK_END
+    End If
+    Tok = F.Src(F.iPos) + F.Src(F.iPos + 1) * 256&
+    F.iPos += 2
+    Select Case Tok
+        Case XOFTK_NAME, XOFTK_STRING, XOFTK_INTEGER, XOFTK_INTEGER_LIST, XOFTK_FLOAT_LIST
+            If F.cb - F.iPos < 4 Then Return XOFTK_BAD
+            n = xofTakeLong(F)
+            F.lTok = n
+            F.iTok = F.iPos
+            Select Case Tok
+                Case XOFTK_NAME
+                    If n < 0 OrElse n > F.cb - F.iPos Then Return xofCutOff(F)
+                    F.sTok = xofStr(F.Src, F.iPos, n)
+                    F.iPos += n
+                Case XOFTK_STRING
+                    If n < 0 OrElse n > F.cb - F.iPos Then Return xofCutOff(F)
+                    F.lTok = F.nTxt
+                    xofGrowBytes(F.Txt, F.nTxt + n + 1)
+                    If n > 0 Then CopyMemory F.Txt(F.nTxt), F.Src(F.iPos), n
+                    F.nTxt += n
+                    F.Txt(F.nTxt) = 0
+                    F.nTxt += 1
+                    F.iPos += n
+                Case XOFTK_INTEGER_LIST
+                    If Not xofSkipList(F, n, 4) Then Return XOFTK_BAD
+                Case XOFTK_FLOAT_LIST
+                    If Not xofSkipList(F, n, F.cbFloat) Then Return XOFTK_BAD
+            End Select
+            Return Tok
+        Case XOFTK_FLOAT
+            If F.cb - F.iPos < F.cbFloat Then Return XOFTK_BAD
+            If F.cbFloat = 4 Then
+                F.lTok = xofTakeLong(F)
+            Else
+                F.lTok = xofBitsAt(VarPtr(F.Src(F.iPos)))
+                F.iPos += 8
+            End If
+            Return Tok
+        Case XOFTK_GUID
+            If F.cb - F.iPos < 16 Then Return xofCutOff(F)
+            CopyMemory F.idTok, F.Src(F.iPos), 16
+            F.iPos += 16
+            Return Tok
+        Case XOFTK_RESOURCE
+            'position and size, for which there are 8 bytes each, the length of the MIME type and the type itself
+            F.iTok = F.iPos
+            n = F.cb - F.iPos
+            If n < 18 Then
+                F.iPos += n And Not 3&
+                Return XOFTK_END
+            End If
+            n = F.Src(F.iPos + 16) + F.Src(F.iPos + 17) * 256&
+            F.iPos += 18
+            If n > F.cb - F.iPos Then
+                F.iPos = F.cb
+                Return XOFTK_END
+            End If
+            F.iPos += n
+            Return Tok
+        Case XOFTK_OBRACE To XOFTK_CBRACKET, XOFTK_DOT To XOFTK_SEMICOLON, XOFTK_TEMPLATE, XOFTK_ARRAY, XOFTK_BINARY
+            If Tok = XOFTK_BINARY Then F.sTok = "BINARY"
+            Return Tok
+        Case XOFTK_BINARY_RESOURCE
+            Return XOFTK_END
+    End Select
+    'the names of the types
+    F.sTok = ""
+    If Tok = 0 Then Return XOFTK_BAD
+    For n = XOFT_WORD To XOFT_ULONGLONG
+        If xofTypeToken(n) = Tok Then F.sTok = xofTypeName(n)
+    Next
+    Return If(Len(F.sTok) > 0, XOFTK_TYPE, XOFTK_BAD)
+End Function
+
+'What stands for the name of a type in a binary file, or 0. For ULONGLONG the original only reads it.
+Private Function xofTypeToken(ByVal Code As Long) As Long
+    Select Case Code
+        Case XOFT_WORD: Return 40
+        Case XOFT_DWORD: Return 41
+        Case XOFT_FLOAT: Return 42
+        Case XOFT_DOUBLE: Return 43
+        Case XOFT_CHAR: Return 44
+        Case XOFT_UCHAR: Return 45
+        Case XOFT_SWORD: Return 46
+        Case XOFT_SDWORD: Return 47
+        Case XOFT_STRING: Return 49
+        Case XOFT_UNICODE: Return 50
+        Case XOFT_CSTRING: Return 51
+        Case XOFT_ULONGLONG: Return 53
+    End Select
+    Return 0
+End Function
+
+' ---------------------------------------------------------------------------------------
+'  Reading objects
+' ---------------------------------------------------------------------------------------
+
+'Room for n more values
+Private Sub xofRoom(ByRef F As XOFFILE, ByVal n As Long)
+    xofGrowLongs(F.V, F.nV + n)
+    xofGrowBytes(F.VKind, F.nV + n)
+End Sub
+
+'Adds the value of the last token to the values
+Private Sub xofPush(ByRef F As XOFFILE, ByVal Tok As Long)
+    Dim i As Long, n As Long
+    n = If(Tok = XOFTK_INTEGER_LIST OrElse Tok = XOFTK_FLOAT_LIST, F.lTok, 1&)
+    xofRoom(F, n)
+    ZeroMemory F.VKind(F.nV), n
+    Select Case Tok
+        Case XOFTK_INTEGER
+            F.V(F.nV) = If(F.bText, F.iTok, F.lTok)
+            If F.bText Then F.VKind(F.nV) = XOFV_INTEGER
+        Case XOFTK_FLOAT
+            F.V(F.nV) = F.lTok
+        Case XOFTK_STRING
+            F.V(F.nV) = F.lTok
+            F.VKind(F.nV) = XOFV_STRING
+        Case Else
+            If Tok = XOFTK_INTEGER_LIST OrElse F.cbFloat = 4 Then
+                CopyMemory F.V(F.nV), F.Src(F.iTok), 4 * n
+            Else
+                For i = 0 To n - 1
+                    F.V(F.nV + i) = xofBitsAt(VarPtr(F.Src(F.iTok + 8 * i)))
+                Next
+            End If
+    End Select
+    F.nV += n
+End Sub
+
+'Reads an object, whose first token Tok was the last one: template name { GUID values and objects }
+Private Function xofParseObject(ByRef F As XOFFILE, ByVal Tok As Long, ByVal Depth As Long) As LongPtr
+    Dim p As LongPtr
+    Dim iTmpl As Long, iV As Long, iTxt As Long
+    If Depth > XOF_MAXDEPTH Then Return 0
+    'words like DWORD are allowed here, but there is no such template
+    iTmpl = -1
+    If Tok = XOFTK_NAME Then iTmpl = xofFindTemplate(F.sTok)
+    p = xofObjNew(XOFOBJ_DATA, LenB(Of XOFNODE))
+    If p = 0 Then Return 0
+    iV = F.nV
+    iTxt = F.nTxt
+    If xofParseBody(F, ByVal p, iTmpl, Depth) Then
+        If xofMakeData(F, ByVal p, iTmpl, iV, iTxt) Then
+            F.nV = iV
+            F.nTxt = iTxt
+            Return p
+        End If
+    End If
+    xofRelease ByVal p
+    Return 0
+End Function
+
+Private Function xofParseBody(ByRef F As XOFFILE, ByRef This As XOFNODE, ByVal iTmpl As Long, ByVal Depth As Long) As Boolean
+    Dim p As LongPtr
+    Dim Tok As Long
+    Dim bAny As Boolean
+    This.iTmpl = iTmpl
+    Tok = xofToken(F)
+    If Tok = XOFTK_NAME Then
+        This.Name = F.sTok
+        Tok = xofToken(F)
+    End If
+    If Tok <> XOFTK_OBRACE Then Return False
+    Tok = xofToken(F)
+    If Tok = XOFTK_GUID Then
+        This.Id = F.idTok
+        Tok = xofToken(F)
+    End If
+    Do While Tok <> XOFTK_CBRACE
+        bAny = True
+        Select Case Tok
+            Case XOFTK_INTEGER, XOFTK_FLOAT, XOFTK_STRING
+                xofPush(F, Tok)
+                'behind it a comma, or semicolons and perhaps a comma
+                Tok = xofToken(F)
+                If Tok <> XOFTK_COMMA AndAlso Tok <> XOFTK_SEMICOLON Then Return False
+                Do While Tok = XOFTK_SEMICOLON
+                    Tok = xofToken(F)
+                Loop
+                If Tok = XOFTK_COMMA Then Tok = xofToken(F)
+            Case XOFTK_INTEGER_LIST, XOFTK_FLOAT_LIST
+                xofPush(F, Tok)
+                Tok = xofToken(F)
+            Case XOFTK_NAME, XOFTK_TYPE, XOFTK_BINARY, XOFTK_OBRACE
+                If Tok = XOFTK_OBRACE Then
+                    p = xofParseBraces(F)
+                Else
+                    p = xofParseObject(F, Tok, Depth + 1)
+                End If
+                If p = 0 Then Return False
+                'what the template does not allow is left out, that is no error
+                If iTmpl < 0 OrElse Not xofAllows(iTmpl, ByVal p) Then
+                    xofRelease ByVal p
+                Else
+                    xofNodeAdd(This, p)
+                End If
+                Tok = xofToken(F)
+            Case Else
+                Return False
+        End Select
+    Loop
+    'only now it matters whether the template exists
+    If iTmpl < 0 Then Return False
+    Return bAny OrElse m_Tmpl(iTmpl).cMem = 0
+End Function
+
+'Reads what comes in braces in an object: { name GUID } is a reference, { BINARY name GUID } a binary object.
+Private Function xofParseBraces(ByRef F As XOFFILE) As LongPtr
+    Dim p As LongPtr
+    Dim id As UUID
+    Dim s As String
+    Dim Tok As Long
+    Dim bBinary As Boolean, bAny As Boolean
+    Tok = xofToken(F)
+    If Tok = XOFTK_BINARY Then
+        bBinary = True
+        Tok = xofToken(F)
+    End If
+    If Tok = XOFTK_NAME Then
+        s = F.sTok
+        bAny = True
+        Tok = xofToken(F)
+    End If
+    If Tok = XOFTK_GUID Then
+        id = F.idTok
+        If Not xofIsNullId(id) Then bAny = True
+        Tok = xofToken(F)
+    End If
+    If Tok = XOFTK_COMMA AndAlso Not bBinary Then Tok = xofToken(F)
+    If Tok <> XOFTK_CBRACE Then Return 0
+    If bBinary Then
+        p = xofParseBinary(F)
+    Else
+        If Not bAny Then Return 0
+        p = xofObjNew(XOFOBJ_REF, LenB(Of XOFNODE))
+        If p <> 0 AndAlso F.cUse > 0 Then
+            xofNodeSetFile(ByVal p, VarPtr(F))
+            F.cUse += 1
+        End If
+    End If
+    If p <> 0 Then xofNodeSetName(ByVal p, s, id)
+    Return p
+End Function
+
+Private Sub xofNodeSetFile(ByRef This As XOFNODE, ByVal pFile As LongPtr)
+    This.pFile = pFile
+End Sub
+
+'Reads the token behind { BINARY ... }, which says where the bytes of the object are. It is the same in a text file; the original writes it there
+'too, but cannot read it.
+Private Function xofParseBinary(ByRef F As XOFFILE) As LongPtr
+    Dim p As LongPtr, pMime As LongPtr, pData As LongPtr
+    Dim iData As Long, cb As Long, n As Long, cbHave As Long
+    If xofTokenBinary(F) <> XOFTK_RESOURCE Then Return 0
+    CopyMemory iData, F.Src(F.iTok), 4
+    CopyMemory cb, F.Src(F.iTok + 8), 4
+    n = F.iPos - F.iTok - 18
+    If n > 0 Then pMime = VarPtr(F.Src(F.iTok + 18))
+    If iData >= 0 AndAlso iData < F.cb Then cbHave = F.cb - iData
+    If cb >= 0 AndAlso cb < cbHave Then cbHave = cb
+    If cbHave > 0 Then pData = VarPtr(F.Src(iData))
+    p = xofObjNew(XOFOBJ_BINARY, LenB(Of XOFNODE))
+    If p = 0 Then Return 0
+    If xofBinaryInit(ByVal p, pMime, n, pData, cbHave) Then
+        xofBinarySetSize(ByVal p, cb)
+        Return p
+    End If
+    xofRelease ByVal p
+    Return 0
+End Function
+
+Private Sub xofBinarySetSize(ByRef This As XOFNODE, ByVal cb As Long)
+    This.cbData = cb
+End Sub
+
+'--- values
+
+'Makes the data of an object from the values from iV and the strings from iTxt on. What does not fit the template is no error for the original: as
+'long as every member takes 4 bytes there, the values are the data, whatever their number.
+Private Function xofMakeData(ByRef F As XOFFILE, ByRef This As XOFNODE, ByVal iTmpl As Long, ByVal iV As Long, ByVal iTxt As Long) As Boolean
+    Dim n As Long, hr As Long
+    If F.nV = iV Then Return True
+    n = F.nTxt - iTxt
+    If n > 0 Then
+        This.pText = xofCopy(VarPtr(F.Txt(iTxt)), n)
+        If This.pText = 0 Then Return False
+    End If
+    F.pText = This.pText
+    F.iTxt = iTxt
+    F.iV = iV
+    F.nOut = 0
+    xofGrowBytes(F.Out, 8 * (F.nV - iV))
+    hr = xofBuild(F, iTmpl)
+    If m_Tmpl(iTmpl).bConvert Then
+        If hr < 0 Then Return False
+    Else
+        xofBuildValues(F, -1, F.nV - F.iV)
+    End If
+    Return xofNodeSetData(This, VarPtr(F.Out(0)), F.nOut)
+End Function
+
+'Goes through the members of a template and takes a value for each. Returns S_FALSE when there are no values left.
+Private Function xofBuild(ByRef F As XOFFILE, ByVal iTmpl As Long) As Long
+    Dim i As Long, k As Long, iV As Long, hr As Long
+    Dim n As LongLong
+    Dim bShort As Boolean
+    For i = m_Tmpl(iTmpl).iMem To m_Tmpl(iTmpl).iMem + m_Tmpl(iTmpl).cMem - 1
+        hr = xofCount(i, n)
+        If hr <> S_OK Then Return hr
+        If m_Mem(i).Code = XOFT_TEMPLATE Then
+            k = m_Mem(i).iTmpl
+            Do While n > 0
+                iV = F.iV
+                hr = xofBuild(F, k)
+                If hr <> S_OK Then Return hr
+                If F.iV = iV Then Exit Do       'there is nothing in the objects of this template
+                n -= 1
+            Loop
+        Else
+            If m_Mem(i).Code = XOFT_ULONGLONG AndAlso n > 0 Then Return DXFILEERR_NOTDONEYET
+            bShort = n > F.nV - F.iV
+            If bShort Then n = F.nV - F.iV
+            If n > 0 Then
+                xofBuildValues(F, m_Mem(i).Code, CLng(n))
+                m_Mem(i).Last = F.V(F.iV - 1)
+            End If
+            If bShort Then Return S_FALSE
+        End If
+    Next
+    Return S_OK
+End Function
+
+'Adds the next n values to the data, as a certain type. -1 is what is behind the last member: they stay what they are.
+Private Sub xofBuildValues(ByRef F As XOFFILE, ByVal Code As Long, ByVal n As Long)
+    Dim i As Long, v As Long
+    Dim p As LongPtr
+    Dim d As Double
+    Dim x As Single
+    Dim bText As Boolean
+    bText = (Code = XOFT_STRING) OrElse (Code = XOFT_CSTRING) OrElse (Code = XOFT_UNICODE)
+    For i = F.iV To F.iV + n - 1
+        Select Case F.VKind(i)
+            Case XOFV_INTEGER
+                'where a float is expected, the original takes the bits of the integer for one
+                If Code = XOFT_FLOAT OrElse Code = XOFT_DOUBLE Then
+                    F.V(i) = xofFloat(F, F.V(i), v)
+                Else
+                    F.V(i) = xofInteger(F, F.V(i))
+                End If
+            Case XOFV_STRING
+                If Code >= 0 AndAlso Not bText Then F.V(i) = 0
+        End Select
+    Next
+    Select Case Code
+        Case XOFT_DWORD, XOFT_SDWORD, XOFT_FLOAT
+            CopyMemory F.Out(F.nOut), F.V(F.iV), 4 * n
+            F.nOut += 4 * n
+        Case XOFT_WORD, XOFT_SWORD
+            For i = F.iV To F.iV + n - 1
+                F.Out(F.nOut) = CByte(F.V(i) And 255)
+                F.Out(F.nOut + 1) = CByte((F.V(i) >> 8) And 255)
+                F.nOut += 2
+            Next
+        Case XOFT_CHAR, XOFT_UCHAR, XOFT_BYTE
+            For i = F.iV To F.iV + n - 1
+                F.Out(F.nOut) = CByte(F.V(i) And 255)
+                F.nOut += 1
+            Next
+        Case XOFT_DOUBLE
+            For i = F.iV To F.iV + n - 1
+                CopyMemory x, F.V(i), 4
+                d = x
+                CopyMemory F.Out(F.nOut), d, 8
+                F.nOut += 8
+            Next
+        Case Else
+            For i = F.iV To F.iV + n - 1
+                If bText OrElse F.VKind(i) = XOFV_STRING Then
+                    'something that is no string becomes an empty one
+                    p = F.pText + F.V(i) - F.iTxt
+                    If F.VKind(i) <> XOFV_STRING Then p = VarPtr(m_NoText)
+                    CopyMemory F.Out(F.nOut), p, LenB(Of LongPtr)
+                    F.nOut += LenB(Of LongPtr)
+                Else
+                    CopyMemory F.Out(F.nOut), F.V(i), 4
+                    F.nOut += 4
+                End If
+            Next
+    End Select
+    F.iV += n
+End Sub
+
+' ---------------------------------------------------------------------------------------
+'  IDirectXFileEnumObject
+' ---------------------------------------------------------------------------------------
+
+'Reads on until an object at the top level is complete, or the file ends (pObj = 0). False if the file is broken. The next call goes on behind
+'the place where that turned out.
+Private Function xofParse(ByRef F As XOFFILE, ByRef pObj As LongPtr) As Boolean
+    Dim Tok As Long
+    F.nV = 0
+    F.nTxt = 0
+    Tok = xofToken(F)
+    Do While Tok = XOFTK_TEMPLATE
+        If Not xofParseTemplate(F) Then Return False
+        Tok = xofToken(F)
+    Loop
+    If Tok = XOFTK_NAME OrElse Tok = XOFTK_TYPE OrElse Tok = XOFTK_BINARY Then pObj = xofParseObject(F, Tok, 1)
+    F.State = If(Tok = XOFTK_END, XOFST_END, XOFST_MORE)
+    Return pObj <> 0 OrElse Tok = XOFTK_END
+End Function
+
+'The next object at the top level. The file keeps the reference to it.
+Private Function xofNext(ByRef F As XOFFILE, ByRef pObj As LongPtr) As Long
+    Dim p As LongPtr
+    On Error GoTo Failed
+    pObj = 0
+    If F.State <> XOFST_END Then
+        If Not xofParse(F, p) Then F.State = XOFST_ERROR
+        If p <> 0 Then
+            If F.cTop = 0 Then
+                ReDim F.Top(0 To 15)
+            ElseIf F.cTop > UBound(F.Top) Then
+                ReDim Preserve F.Top(0 To 2 * F.cTop)
+            End If
+            F.Top(F.cTop) = p
+            F.cTop += 1
+        End If
+    End If
+    If F.State = XOFST_ERROR Then Return DXFILEERR_PARSEERROR
+    If F.iNext >= F.cTop Then Return DXFILEERR_NOMOREOBJECTS
+    pObj = F.Top(F.iNext)
+    F.iNext += 1
+    Return S_OK
+Failed:
+    F.State = XOFST_ERROR
+    Return xofErrHr(Err.Number)
+End Function
+
+'Whether an object has this name (if it is not "") and GUID (if bId)
+Private Function xofNodeIs(ByRef This As XOFNODE, ByVal sName As String, ByVal bId As Boolean, ByRef id As UUID) As Boolean
+    If Len(sName) > 0 AndAlso This.Name <> sName Then Return False
+    Return Not bId OrElse xofSameId(This.Id, id)
+End Function
+
+'The first such object in an object, which can be the object itself
+Private Function xofFindIn(ByRef This As XOFNODE, ByVal sName As String, ByVal bId As Boolean, ByRef id As UUID) As LongPtr
+    Dim i As Long
+    Dim p As LongPtr
+    If This.Hdr.Kind <> XOFOBJ_DATA Then Return 0
+    If xofNodeIs(This, sName, bId, id) Then Return VarPtr(This)
+    For i = 0 To This.cChild - 1
+        p = xofFindIn(ByVal This.Child(i), sName, bId, id)
+        If p <> 0 Then Return p
+    Next
+    Return 0
+End Function
+
+'The first such object in a file: among those that have been read, then in the rest, which gets read for that
+Private Function xofFind(ByRef F As XOFFILE, ByVal sName As String, ByVal bId As Boolean, ByRef id As UUID, ByRef pObj As LongPtr) As Long
+    Dim p As LongPtr
+    Dim i As Long
+    pObj = 0
+    For i = 0 To F.cTop - 1
+        pObj = xofFindIn(ByVal F.Top(i), sName, bId, id)
+        If pObj <> 0 Then Return S_OK
+    Next
+    Do While xofNext(F, p) = S_OK
+        pObj = xofFindIn(ByVal p, sName, bId, id)
+        If pObj <> 0 Then Return S_OK
+    Loop
+    Return DXFILEERR_NOTFOUND
+End Function
+
+'Lets go of the objects and of everything that reading takes
+Private Sub xofFileClose(ByRef F As XOFFILE)
+    Dim i As Long
+    F.State = XOFST_END
+    For i = 0 To F.cTop - 1
+        xofRelease ByVal F.Top(i)
+    Next
+    F.cTop = 0
+    F.iNext = 0
+    F.cb = 0
+    F.sTok = vbNullString
+    Erase F.Top
+    Erase F.Src
+    Erase F.V
+    Erase F.VKind
+    Erase F.Txt
+    Erase F.Out
+End Sub
+
+'The enum object is gone. References that outlive it need the Type still, to see that there is no file any more.
+Private Sub xofEnumFree(ByRef This As XOFFILE)
+    xofFileClose This
+    xofFileUnuse This
+End Sub
+
+Private Sub xofFileUnuse(ByRef F As XOFFILE)
+    F.cUse -= 1
+    If F.cUse = 0 Then CoTaskMemFree VarPtr(F)
+End Sub
+
+'Hands an object to the variable at pp, with a reference of its own
+Private Sub xofOut(ByVal pp As LongPtr, ByVal p As LongPtr)
+    If p <> 0 Then xofAddRef ByVal p
+    CopyMemory ByVal pp, p, LenB(Of LongPtr)
+End Sub
+
+Private Function xofEnumGetNextDataObject(ByRef This As XOFFILE, ByVal ppDataObj As LongPtr) As Long
+    Dim p As LongPtr
+    Dim hr As Long
+    If ppDataObj = 0 Then Return DXFILEERR_BADVALUE
+    xofClear ppDataObj
+    AcquireSRWLockExclusive m_Lock
+    hr = xofNext(This, p)
+    xofOut(ppDataObj, p)
+    ReleaseSRWLockExclusive m_Lock
+    Return hr
+End Function
+
+Private Function xofEnumGetDataObjectById(ByRef This As XOFFILE, ByRef rguid As UUID, ByVal ppDataObj As LongPtr) As Long
+    Dim p As LongPtr
+    Dim hr As Long
+    If ppDataObj = 0 Then Return DXFILEERR_BADVALUE
+    xofClear ppDataObj
+    If VarPtr(rguid) = 0 Then Return DXFILEERR_BADVALUE
+    AcquireSRWLockExclusive m_Lock
+    hr = xofFind(This, "", True, rguid, p)
+    xofOut(ppDataObj, p)
+    ReleaseSRWLockExclusive m_Lock
+    Return hr
+End Function
+
+Private Function xofEnumGetDataObjectByName(ByRef This As XOFFILE, ByVal szName As LongPtr, ByVal ppDataObj As LongPtr) As Long
+    Dim p As LongPtr
+    Dim s As String
+    Dim Null0 As UUID
+    Dim hr As Long
+    If ppDataObj = 0 Then Return DXFILEERR_BADVALUE
+    xofClear ppDataObj
+    s = xofStrAt(szName)
+    If Len(s) = 0 Then Return DXFILEERR_BADVALUE
+    AcquireSRWLockExclusive m_Lock
+    hr = xofFind(This, s, False, Null0, p)
+    xofOut(ppDataObj, p)
+    ReleaseSRWLockExclusive m_Lock
+    Return hr
+End Function
+
+' ---------------------------------------------------------------------------------------
+'  Writing: S.Buf is the file
+' ---------------------------------------------------------------------------------------
+
+Private Sub xofWriteBytes(ByRef S As XOFSAVE, ByVal pSrc As LongPtr, ByVal n As Long)
+    If n <= 0 Then Exit Sub
+    xofGrowBytes(S.Buf, S.cb + n)
+    CopyMemory S.Buf(S.cb), ByVal pSrc, n
+    S.cb += n
+End Sub
+
+Private Sub xofWriteStr(ByRef S As XOFSAVE, ByVal sText As String)
+    Dim i As Long
+    xofGrowBytes(S.Buf, S.cb + Len(sText))
+    For i = 1 To Len(sText)
+        S.Buf(S.cb) = CByte(AscW(Mid$(sText, i, 1)) And 255)
+        S.cb += 1
+    Next
+End Sub
+
+Private Sub xofWriteByte(ByRef S As XOFSAVE, ByVal v As Long)
+    xofGrowBytes(S.Buf, S.cb + 1)
+    S.Buf(S.cb) = CByte(v And 255)
+    S.cb += 1
+End Sub
+
+Private Sub xofWriteWord(ByRef S As XOFSAVE, ByVal v As Long)
+    xofWriteBytes(S, VarPtr(v), 2)
+End Sub
+
+Private Sub xofWriteLong(ByRef S As XOFSAVE, ByVal v As Long)
+    xofWriteBytes(S, VarPtr(v), 4)
+End Sub
+
+'A new line in a text file, with n blanks at the start
+Private Sub xofWriteLine(ByRef S As XOFSAVE, ByVal n As Long)
+    xofWriteByte(S, 10)
+    Do While n > 0
+        xofWriteByte(S, 32)
+        n -= 1
+    Loop
+End Sub
+
+'A name in a binary file, if there is one
+Private Sub xofWriteName(ByRef S As XOFSAVE, ByVal sName As String)
+    If Len(sName) = 0 Then Exit Sub
+    xofWriteWord(S, XOFTK_NAME)
+    xofWriteLong(S, Len(sName))
+    xofWriteStr(S, sName)
+End Sub
+
+Private Sub xofWriteId(ByRef S As XOFSAVE, ByRef id As UUID)
+    Dim b() As Byte
+    Dim i As Long, k As Long
+    Dim sText As String
+    If Not S.bText Then
+        xofWriteWord(S, XOFTK_GUID)
+        xofWriteBytes(S, VarPtr(id), 16)
+        Exit Sub
+    End If
+    ReDim b(0 To 15)
+    CopyMemory b(0), id, 16
+    For i = 0 To 15
+        If i = 4 OrElse i = 6 OrElse i = 8 OrElse i = 10 Then sText = sText & "-"
+        k = b(If(i < 4, 3 - i, If(i < 8, i Xor 1, i)))
+        sText = sText & LCase$(Hex$(k \ 16) & Hex$(k And 15))
+    Next
+    xofWriteStr(S, "<" & sText & ">")
+End Sub
+
+'Writes the numbers that wait in S.Lst, which is before anything else that goes to a binary file
+Private Sub xofWriteList(ByRef S As XOFSAVE)
+    If S.nLst = 0 Then Exit Sub
+    xofWriteWord(S, S.LstTok)
+    xofWriteLong(S, S.nLst)
+    xofWriteBytes(S, VarPtr(S.Lst(0)), 4 * S.nLst)
+    S.nLst = 0
+End Sub
+
+'Adds the n numbers at p to S.Lst. Integers and floats are different lists.
+Private Sub xofAddToList(ByRef S As XOFSAVE, ByVal Tok As Long, ByVal p As LongPtr, ByVal n As Long)
+    If Tok <> S.LstTok Then xofWriteList S
+    S.LstTok = Tok
+    xofGrowLongs(S.Lst, S.nLst + n)
+    CopyMemory S.Lst(S.nLst), ByVal p, 4 * n
+    S.nLst += n
+End Sub
+
+'The digits of a number, at least nMin of them
+Private Sub xofWriteDigits(ByRef S As XOFSAVE, ByVal v As LongLong, ByVal nMin As Long)
+    Dim b(0 To 19) As Byte
+    Dim n As Long, k As Long
+    'with 32 bits, as soon as that is possible
+    Do While v > &H7FFFFFFF^
+        b(n) = CByte(v Mod 10)
+        v = v \ 10
+        n += 1
+    Loop
+    k = CLng(v)
+    Do While k > 0 OrElse n < nMin
+        b(n) = CByte(k Mod 10)
+        k = k \ 10
+        n += 1
+    Loop
+    xofGrowBytes(S.Buf, S.cb + n)
+    Do While n > 0
+        n -= 1
+        S.Buf(S.cb) = CByte(48 + b(n))
+        S.cb += 1
+    Loop
+End Sub
+
+'A float in a text file, as printf("%f") of msvcrt.dll writes it: with 6 decimals. For infinity and what is not a number the original
+'writes 1.#INF00 and the like, which it cannot read. This writes a number that is infinity when it gets read, or 0.
+Private Sub xofWriteFloat(ByRef S As XOFSAVE, ByVal bits As Long)
+    Dim v As LongLong
+    Dim n As Long
+    v = bits And &H7FFFFF
+    n = (bits >> 23) And 255
+    If n = 255 AndAlso v <> 0 Then
+        xofWriteStr(S, "0.000000")
+        Exit Sub
+    End If
+    If bits < 0 Then xofWriteByte(S, 45)
+    If n = 255 Then
+        xofWriteStr(S, "1" & String$(39, "0") & ".000000")
+        Exit Sub
+    End If
+    'v * 2 ^ n
+    If n > 0 Then v = v Or &H800000 Else n = 1
+    n -= 150
+    If n < 0 Then
+        'millionths, rounded
+        n = -n
+        v = v * 1000000
+        If n > 60 Then v = 0 Else v = (v + (1^ << (n - 1))) >> n
+        xofWriteDigits(S, v \ 1000000, 1)
+        xofWriteByte(S, 46)
+        xofWriteDigits(S, v Mod 1000000, 6)
+    Else
+        If n <= 32 Then xofWriteDigits(S, v << n, 1) Else xofWriteLarge(S, CLng(v), n)
+        xofWriteStr(S, ".000000")
+    End If
+End Sub
+
+'v * 2 ^ n. As in the original 17 digits count, and those behind them are 0.
+Private Sub xofWriteLarge(ByRef S As XOFSAVE, ByVal v As Long, ByVal n As Long)
+    Dim D() As Long
+    Dim x As LongLong
+    Dim i As Long, k As Long
+    Dim sText As String
+    ReDim D(0 To 4)                     '9 digits each, the last ones first
+    D(0) = v
+    Do While n > 0
+        k = If(n > 28, 28&, n)
+        n -= k
+        x = 0
+        For i = 0 To 4
+            x += CLngLng(D(i)) << k
+            D(i) = CLng(x Mod 1000000000)
+            x = x \ 1000000000
+        Next
+    Loop
+    For i = 4 To 0 Step -1
+        sText = sText & Right$("00000000" & CStr(D(i)), 9)
+    Next
+    i = 1
+    Do While Mid$(sText, i, 1) = "0"
+        i += 1
+    Loop
+    x = CLngLng(CLng(Mid$(sText, i, 8))) * 1000000000 + CLng(Mid$(sText, i + 8, 9))
+    If Mid$(sText, i + 17, 1) >= "5" Then x += 1
+    xofWriteDigits(S, x, 1)
+    xofWriteStr(S, String$(Len(sText) - i - 16, "0"))
+End Sub
+
+'--- templates
+
+Private Function xofWriteTemplate(ByRef S As XOFSAVE, ByVal iTmpl As Long) As Long
+    Dim i As Long, j As Long, k As Long
+    Dim sType As String
+    Dim id As UUID
+    CopyMemory id, ByVal m_Tmpl(iTmpl).pId, 16
+    If S.bText Then
+        xofWriteStr(S, vbLf & "template " & m_Tmpl(iTmpl).Name & " {")
+        xofWriteLine(S, S.nIndent + 1)
+        xofWriteId(S, id)
+        S.nIndent += 1
+    Else
+        xofWriteList S
+        xofWriteWord(S, XOFTK_TEMPLATE)
+        xofWriteName(S, m_Tmpl(iTmpl).Name)
+        xofWriteWord(S, XOFTK_OBRACE)
+        xofWriteId(S, id)
+    End If
+    For i = m_Tmpl(iTmpl).iMem To m_Tmpl(iTmpl).iMem + m_Tmpl(iTmpl).cMem - 1
+        If m_Mem(i).Code = XOFT_TEMPLATE Then sType = m_Tmpl(m_Mem(i).iTmpl).Name Else sType = xofTypeName(m_Mem(i).Code)
+        If S.bText Then
+            xofWriteLine(S, S.nIndent)
+            If m_Mem(i).cDim > 0 Then xofWriteStr(S, "array ")
+            xofWriteStr(S, sType)
+            If Len(m_Mem(i).Name) > 0 Then xofWriteStr(S, " " & m_Mem(i).Name)
+        Else
+            If m_Mem(i).cDim > 0 Then xofWriteWord(S, XOFTK_ARRAY)
+            k = xofTypeToken(m_Mem(i).Code)
+            If k = 0 OrElse m_Mem(i).Code = XOFT_ULONGLONG Then xofWriteName(S, sType) Else xofWriteWord(S, k)
+            xofWriteName(S, m_Mem(i).Name)
+        End If
+        For j = m_Mem(i).iDim To m_Mem(i).iDim + m_Mem(i).cDim - 1
+            k = m_Dim(j).n
+            If k = 0 AndAlso Len(m_Dim(j).Name) = 0 Then Return DXFILEERR_BADVALUE
+            If S.bText Then
+                xofWriteStr(S, "[" & If(k <> 0, CStr(k), m_Dim(j).Name) & "]")
+            Else
+                xofWriteWord(S, XOFTK_OBRACKET)
+                If k <> 0 Then
+                    xofWriteWord(S, XOFTK_INTEGER)
+                    xofWriteLong(S, k)
+                Else
+                    xofWriteName(S, m_Dim(j).Name)
+                End If
+                xofWriteWord(S, XOFTK_CBRACKET)
+            End If
+        Next
+        If S.bText Then xofWriteByte(S, 59) Else xofWriteWord(S, XOFTK_SEMICOLON)
+    Next
+    If m_Tmpl(iTmpl).Kind <> XOFTM_CLOSED Then xofWriteRestrictions(S, iTmpl)
+    If S.bText Then
+        S.nIndent -= 1
+        xofWriteLine(S, S.nIndent)
+        xofWriteByte(S, 125)
+        xofWriteLine(S, S.nIndent)
+    Else
+        xofWriteWord(S, XOFTK_CBRACE)
+    End If
+    Return S_OK
+End Function
+
+Private Sub xofWriteRestrictions(ByRef S As XOFSAVE, ByVal iTmpl As Long)
+    Dim i As Long, iFirst As Long
+    If S.bText Then
+        xofWriteLine(S, S.nIndent)
+        xofWriteByte(S, 91)
+    Else
+        xofWriteWord(S, XOFTK_OBRACKET)
+    End If
+    If m_Tmpl(iTmpl).Kind = XOFTM_OPEN Then
+        For i = 1 To 3
+            If S.bText Then xofWriteByte(S, 46) Else xofWriteWord(S, XOFTK_DOT)
+        Next
+    End If
+    iFirst = m_Tmpl(iTmpl).iOpt
+    For i = iFirst To iFirst + m_Tmpl(iTmpl).cOpt - 1
+        If S.bText Then
+            If i > iFirst Then xofWriteStr(S, ", ")
+            xofWriteStr(S, m_Opt(i).Name)
+        Else
+            If i > iFirst Then xofWriteWord(S, XOFTK_COMMA)
+            xofWriteName(S, m_Opt(i).Name)
+        End If
+        If Not xofIsNullId(m_Opt(i).Id) Then
+            If S.bText Then xofWriteByte(S, 32)
+            xofWriteId(S, m_Opt(i).Id)
+        End If
+    Next
+    If S.bText Then xofWriteByte(S, 93) Else xofWriteWord(S, XOFTK_CBRACKET)
+End Sub
+
+'--- objects
+
+Private Function xofWriteObject(ByRef S As XOFSAVE, ByRef This As XOFNODE, ByVal Depth As Long) As Long
+    Dim i As Long, hr As Long
+    Dim p As LongPtr
+    If This.Hdr.Kind = XOFOBJ_REF Then Return xofWriteReference(S, This)
+    If This.Hdr.Kind = XOFOBJ_BINARY Then Return xofWriteBinary(S, This)
+    'objects that are in themselves would never end
+    If Depth > XOF_MAXDEPTH Then Return DXFILEERR_BADOBJECT
+    If S.bText Then
+        xofWriteByte(S, 10)
+        xofWriteLine(S, S.nIndent)
+        xofWriteStr(S, m_Tmpl(This.iTmpl).Name)
+        If Len(This.Name) > 0 Then xofWriteStr(S, " " & This.Name)
+        xofWriteStr(S, " {")
+        If Not xofIsNullId(This.Id) Then
+            xofWriteLine(S, S.nIndent + 1)
+            xofWriteId(S, This.Id)
+        End If
+        S.nIndent += 1
+        xofWriteLine(S, S.nIndent)
+    Else
+        xofWriteList S
+        xofWriteName(S, m_Tmpl(This.iTmpl).Name)
+        xofWriteName(S, This.Name)
+        xofWriteWord(S, XOFTK_OBRACE)
+        If Not xofIsNullId(This.Id) Then xofWriteId(S, This.Id)
+    End If
+    p = This.pData
+    hr = xofWriteMembers(S, This.iTmpl, p, This.pData + This.cbData, True)
+    If hr <> S_OK Then Return hr
+    For i = 0 To This.cChild - 1
+        hr = xofWriteObject(S, ByVal This.Child(i), Depth + 1)
+        If hr <> S_OK Then Return hr
+    Next
+    If S.bText Then
+        S.nIndent -= 1
+        xofWriteLine(S, S.nIndent)
+        xofWriteByte(S, 125)
+    Else
+        xofWriteList S
+        xofWriteWord(S, XOFTK_CBRACE)
+    End If
+    Return S_OK
+End Function
+
+'Writes the data of an object, or of one in an array, and moves p behind them. bLines: each member and each element of an array gets a line.
+Private Function xofWriteMembers(ByRef S As XOFSAVE, ByVal iTmpl As Long, ByRef p As LongPtr, ByVal pEnd As LongPtr, ByVal bLines As Boolean) As Long
+    Dim i As Long, iLast As Long, Code As Long, cb As Long, hr As Long
+    Dim n As LongLong
+    Dim q As LongPtr
+    Dim bMore As Boolean
+    iLast = m_Tmpl(iTmpl).iMem + m_Tmpl(iTmpl).cMem - 1
+    For i = m_Tmpl(iTmpl).iMem To iLast
+        hr = xofCount(i, n)
+        If hr <> S_OK Then Return hr
+        Code = m_Mem(i).Code
+        cb = xofTypeSize(Code)
+        If Code >= XOFT_CSTRING AndAlso Code <> XOFT_TEMPLATE AndAlso n > 0 Then Return DXFILEERR_NOTDONEYET
+        If Code <> XOFT_TEMPLATE AndAlso n * cb > pEnd - p Then Return DXFILEERR_BADARRAYSIZE
+        If Not S.bText AndAlso n > 0 AndAlso (Code = XOFT_DWORD OrElse Code = XOFT_SDWORD OrElse Code = XOFT_FLOAT) Then
+            'all at once
+            xofAddToList(S, If(Code = XOFT_FLOAT, XOFTK_FLOAT_LIST, XOFTK_INTEGER_LIST), p, CLng(n))
+            m_Mem(i).Last = xofPeek(p, Code)
+            p += CLngPtr(n * 4)
+            n = 0
+        End If
+        bMore = False
+        Do While n > 0
+            If bMore AndAlso S.bText Then
+                xofWriteByte(S, 44)
+                If bLines Then xofWriteLine(S, S.nIndent)
+            End If
+            If Code = XOFT_TEMPLATE Then
+                q = p
+                hr = xofWriteMembers(S, m_Mem(i).iTmpl, p, pEnd, False)
+                If hr <> S_OK Then Return hr
+                If p = q Then Exit Do           'there is nothing in the objects of this template
+            Else
+                m_Mem(i).Last = xofPeek(p, Code)
+                xofWriteValue(S, p, Code, m_Mem(i).Last)
+                p += cb
+            End If
+            bMore = True
+            n -= 1
+        Loop
+        If S.bText Then
+            xofWriteByte(S, 59)
+            If bLines AndAlso i < iLast Then xofWriteLine(S, S.nIndent)
+        End If
+    Next
+    Return S_OK
+End Function
+
+'Writes the value v of a type. p is its address, for strings.
+Private Sub xofWriteValue(ByRef S As XOFSAVE, ByVal p As LongPtr, ByVal Code As Long, ByVal v As Long)
+    Dim q As LongPtr
+    Dim n As Long
+    Select Case Code
+        Case XOFT_STRING
+            CopyMemory q, ByVal p, LenB(Of LongPtr)
+            If q <> 0 Then n = lstrlenA(ByVal q)
+            If S.bText Then
+                xofWriteByte(S, 34)
+                xofWriteBytes(S, q, n)
+                xofWriteByte(S, 34)
+            Else
+                xofWriteList S
+                xofWriteWord(S, XOFTK_STRING)
+                xofWriteLong(S, n)
+                xofWriteBytes(S, q, n)
+                xofWriteWord(S, XOFTK_SEMICOLON)
+            End If
+        Case XOFT_FLOAT, XOFT_DOUBLE
+            If S.bText Then xofWriteFloat(S, v) Else xofAddToList(S, XOFTK_FLOAT_LIST, VarPtr(v), 1)
+        Case Else
+            If S.bText Then xofWriteDigits(S, If(v < 0, v + &H100000000^, CLngLng(v)), 1) Else xofAddToList(S, XOFTK_INTEGER_LIST, VarPtr(v), 1)
+    End Select
+End Sub
+
+Private Function xofWriteReference(ByRef S As XOFSAVE, ByRef This As XOFNODE) As Long
+    Dim bId As Boolean
+    bId = Not xofIsNullId(This.Id)
+    If S.bText Then
+        xofWriteLine(S, S.nIndent)
+        xofWriteStr(S, "{ ")
+        If Len(This.Name) > 0 Then xofWriteStr(S, This.Name & " ")
+        If bId Then
+            xofWriteId(S, This.Id)
+            xofWriteByte(S, 32)
+        End If
+        xofWriteByte(S, 125)
+    Else
+        xofWriteList S
+        xofWriteWord(S, XOFTK_OBRACE)
+        xofWriteName(S, This.Name)
+        If bId Then xofWriteId(S, This.Id)
+        xofWriteWord(S, XOFTK_CBRACE)
+    End If
+    Return S_OK
+End Function
+
+'The object itself says where in the file its bytes are, how many, and their MIME type. The bytes go to the end of the file, see xofFinish.
+Private Function xofWriteBinary(ByRef S As XOFSAVE, ByRef This As XOFNODE) As Long
+    Dim bId As Boolean
+    Dim n As Long, iEnd As Long
+    If This.cbHave < This.cbData OrElse This.cbData < 0 Then Return If(This.cbHave = 0, DXFILEERR_NOMOREDATA, DXFILEERR_BADFILE)
+    bId = Not xofIsNullId(This.Id)
+    If S.bText Then
+        xofWriteLine(S, S.nIndent)
+        xofWriteStr(S, "{ BINARY ")
+        If Len(This.Name) > 0 Then xofWriteStr(S, This.Name & " ")
+        If bId Then
+            xofWriteId(S, This.Id)
+            xofWriteByte(S, 32)
+        End If
+        xofWriteByte(S, 125)
+    Else
+        xofWriteList S
+        xofWriteWord(S, XOFTK_OBRACE)
+        xofWriteWord(S, XOFTK_BINARY)
+        xofWriteName(S, This.Name)
+        If bId Then xofWriteId(S, This.Id)
+        xofWriteWord(S, XOFTK_CBRACE)
+    End If
+    xofWriteWord(S, XOFTK_RESOURCE)
+
+    n = S.cRes
+    If n = 0 Then
+        ReDim S.ResPos(0 To 15)
+        ReDim S.ResEnd(0 To 15)
+        ReDim S.Res(0 To 255)
+    Else
+        iEnd = S.ResEnd(n - 1)
+        xofGrowLongs(S.ResPos, n + 1)
+        xofGrowLongs(S.ResEnd, n + 1)
+    End If
+    xofGrowBytes(S.Res, iEnd + This.cbData)
+    If This.cbData > 0 Then CopyMemory S.Res(iEnd), ByVal This.pData, This.cbData
+    S.ResPos(n) = S.cb
+    S.ResEnd(n) = iEnd + This.cbData
+    S.cRes = n + 1
+
+    'position and size would have room for 64 bits
+    xofWriteLong(S, 0)
+    xofWriteLong(S, 0)
+    xofWriteLong(S, This.cbData)
+    xofWriteLong(S, 0)
+    n = 0
+    If This.pMime <> 0 Then n = lstrlenA(ByVal This.pMime)
+    xofWriteWord(S, n)
+    xofWriteBytes(S, This.pMime, n)
+    Return S_OK
+End Function
+
+' ---------------------------------------------------------------------------------------
+'  IDirectXFileSaveObject
+' ---------------------------------------------------------------------------------------
+
+'Creates the file. The name is ANSI.
+Private Function xofSaveInit(ByRef This As XOFSAVE, ByVal szFileName As LongPtr, ByVal dwFileFormat As Long) As Long
+    Dim s As String
+    s = xofWide(szFileName)
+    This.hFile = CreateFileW(StrPtr(s), GENERIC_WRITE, 0, ByVal vbNullPtr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL Or FILE_FLAG_SEQUENTIAL_SCAN, 0)
+    If This.hFile = INVALID_HANDLE_VALUE Then
+        This.hFile = 0
+        Return DXFILEERR_BADFILE
+    End If
+    This.bText = (dwFileFormat And DXFILEFORMAT_TEXT) <> 0
+    This.bZip = (dwFileFormat And DXFILEFORMAT_COMPRESSED) <> 0
+    ReDim This.Buf(0 To 4095)
+    ReDim This.Lst(0 To 255)
+    xofWriteStr(This, "xof 0303" & If(This.bText, "txt ", "bin ") & "0032")
+    Return xofFlush(This)
+End Function
+
+'Writes what is new to the disk, so that everything is there if the object never gets released
+Private Function xofFlush(ByRef S As XOFSAVE) As Long
+    Dim n As Long, got As Long, nHigh As Long
+    n = S.cb - S.cbDone
+    If n = 0 Then Return S_OK
+    If SetFilePointer(S.hFile, S.cbDone, nHigh, FILE_BEGIN) <> S.cbDone Then Return DXFILEERR_BADFILE
+    If WriteFile(S.hFile, S.Buf(S.cbDone), n, got, ByVal vbNullPtr) = 0 OrElse got <> n Then Return DXFILEERR_BADFILE
+    S.cbDone = S.cb
+    Return S_OK
+End Function
+
+'The end of the file: the bytes of the binary objects, and compression
+Private Sub xofFinish(ByRef S As XOFSAVE)
+    Dim i As Long, k As Long, iPos As Long, iFirst As Long
+    If S.cRes = 0 AndAlso Not S.bZip Then Exit Sub
+    If S.cRes > 0 Then
+        If S.bText Then
+            xofWriteLine(S, S.nIndent)
+            xofWriteStr(S, "BINARY_RESOURCE ")
+        Else
+            xofWriteWord(S, XOFTK_BINARY_RESOURCE)
+        End If
+        iPos = S.cb
+        xofWriteBytes(S, VarPtr(S.Res(0)), S.ResEnd(S.cRes - 1))
+        For i = 0 To S.cRes - 1
+            k = iPos + iFirst
+            CopyMemory S.Buf(S.ResPos(i)), k, 4
+            iFirst = S.ResEnd(i)
+        Next
+    End If
+    If S.bZip Then xofCompress S
+    'all of it again. The file pointer is at the end then, which can be before the old one.
+    S.cbDone = 0
+    If xofFlush(S) = S_OK Then SetEndOfFile S.hFile
+End Sub
+
+Private Sub xofSaveFree(ByRef This As XOFSAVE)
+    On Error Resume Next
+    If This.hFile <> 0 Then
+        xofFinish This
+        CloseHandle This.hFile
+    End If
+    Erase This.Buf
+    Erase This.Lst
+    Erase This.ResPos
+    Erase This.ResEnd
+    Erase This.Res
+    CoTaskMemFree VarPtr(This)
+End Sub
+
+Private Function xofSaveSaveTemplates(ByRef This As XOFSAVE, ByVal cTemplates As Long, ByVal ppguidTemplates As LongPtr) As Long
+    Dim p As LongPtr
+    Dim i As Long, iTmpl As Long, hr As Long
+    If cTemplates = 0 OrElse ppguidTemplates = 0 Then Return DXFILEERR_BADVALUE
+    AcquireSRWLockExclusive m_Lock
+    On Error GoTo Failed
+    hr = E_FAIL                                 'if none of them is known. Others that are not known do not matter.
+    For i = 0 To cTemplates - 1
+        CopyMemory p, ByVal ppguidTemplates + i * LenB(Of LongPtr), LenB(Of LongPtr)
+        If p <> 0 Then
+            iTmpl = xofFindTemplateId(ByVal p)
+            If iTmpl >= 0 Then
+                hr = xofWriteTemplate(This, iTmpl)
+                If hr <> S_OK Then Exit For
+            End If
+        End If
+    Next
+    hr = xofSaveDone(This, hr)
+    ReleaseSRWLockExclusive m_Lock
+    Return hr
+Failed:
+    hr = xofSaveDone(This, xofErrHr(Err.Number))
+    ReleaseSRWLockExclusive m_Lock
+    Return hr
+End Function
+
+'At the end of a method that has written something. After an error nothing of it goes to the file.
+Private Function xofSaveDone(ByRef S As XOFSAVE, ByVal hr As Long) As Long
+    If hr = S_OK Then hr = xofFlush(S)
+    If hr <> S_OK Then
+        S.cb = S.cbDone
+        S.nIndent = 0
+        S.nLst = 0
+        Do While S.cRes > 0
+            If S.ResPos(S.cRes - 1) < S.cb Then Exit Do
+            S.cRes -= 1
+        Loop
+    End If
+    Return hr
+End Function
+
+Private Function xofSaveCreateDataObject(ByRef This As XOFSAVE, ByRef rguidTemplate As UUID, ByVal szName As LongPtr, ByRef pguid As UUID, ByVal cbSize As Long, ByVal pvData As LongPtr, ByVal ppDataObj As LongPtr) As Long
+    UNREFERENCED_PARAMETER(This)
+    Dim p As LongPtr
+    Dim id As UUID
+    Dim iTmpl As Long
+    If ppDataObj = 0 OrElse VarPtr(rguidTemplate) = 0 Then Return DXFILEERR_BADVALUE
+    If (cbSize = 0) <> (pvData = 0) Then Return DXFILEERR_BADVALUE
+    If cbSize < 0 Then Return DXFILEERR_BADALLOC
+    AcquireSRWLockExclusive m_Lock
+    iTmpl = xofFindTemplateId(rguidTemplate)
+    ReleaseSRWLockExclusive m_Lock
+    If iTmpl < 0 Then Return DXFILEERR_BADVALUE
+    If VarPtr(pguid) <> 0 Then id = pguid
+    p = xofObjNew(XOFOBJ_DATA, LenB(Of XOFNODE))
+    If p = 0 Then Return DXFILEERR_BADALLOC
+    xofNodeSetName(ByVal p, xofStrAt(szName), id)
+    If Not xofDataInit(ByVal p, iTmpl, pvData, cbSize) Then
+        xofObjRelease ByVal p
+        Return DXFILEERR_BADALLOC
+    End If
+    xofClear ppDataObj
+    CopyMemory ByVal ppDataObj, p, LenB(Of LongPtr)
+    Return S_OK
+End Function
+
+'Strings are not copied: the caller has to keep them until the object is saved
+Private Function xofDataInit(ByRef This As XOFNODE, ByVal iTmpl As Long, ByVal pvData As LongPtr, ByVal cb As Long) As Boolean
+    This.iTmpl = iTmpl
+    If cb = 0 Then Return True
+    Return xofNodeSetData(This, pvData, cb)
+End Function
+
+Private Function xofSaveSaveData(ByRef This As XOFSAVE, ByVal pDataObj As LongPtr) As Long
+    Dim hr As Long
+    If pDataObj = 0 Then Return DXFILEERR_BADVALUE
+    If Not xofIsData(pDataObj) Then Return DXFILEERR_BADOBJECT
+    AcquireSRWLockExclusive m_Lock
+    On Error GoTo Failed
+    hr = xofSaveDone(This, xofWriteObject(This, ByVal pDataObj, 1))
+    ReleaseSRWLockExclusive m_Lock
+    Return hr
+Failed:
+    hr = xofSaveDone(This, xofErrHr(Err.Number))
+    ReleaseSRWLockExclusive m_Lock
+    Return hr
+End Function
+
+' ---------------------------------------------------------------------------------------
+'  Compressed files
+'
+'  "bzip" and "tzip" files are "bin " and "txt " files from the 17th byte on in blocks of 32K. After the header comes the size of the
+'  whole file (not compressed), then for each block its size, its compressed size (2 bytes each), "CK" and deflate data that can refer
+'  to the 32K before the block. That is MSZIP.
+' ---------------------------------------------------------------------------------------
+
+'Lengths of 3 to 258 and distances of 1 to 32768 are codes with extra bits
+Private m_LenBase(0 To 28) As Long              'smallest length - 3
+Private m_LenExtra(0 To 28) As Long
+Private m_LenCode(0 To 255) As Long             'length - 3 -> code
+Private m_DistBase(0 To 29) As Long             'smallest distance - 1
+Private m_DistExtra(0 To 29) As Long
+Private m_DistCode(0 To 511) As Long            'distance - 1 -> code; from 256 on (distance - 1) \ 128 + 256
+
+Private Sub xofZipTables()
+    Dim i As Long, k As Long, n As Long
+    For i = 0 To 27
+        m_LenExtra(i) = If(i < 8, 0&, (i - 4) \ 4)
+        m_LenBase(i) = n
+        For k = 1 To 1& << m_LenExtra(i)
+            m_LenCode(n) = i
+            n += 1
+        Next
+    Next
+    m_LenBase(28) = 255
+    m_LenCode(255) = 28
+    n = 0
+    For i = 0 To 29
+        k = If(i < 4, 0&, (i - 2) \ 2)
+        m_DistBase(i) = n
+        n += 1& << k
+        m_DistExtra(i) = k
+    Next
+    k = 0
+    For i = 0 To 255
+        If k < 29 AndAlso m_DistBase(k + 1) <= i Then k += 1
+        m_DistCode(i) = k
+    Next
+    k = 0
+    For i = 0 To 255
+        Do While k < 29
+            If m_DistBase(k + 1) > i * 128 Then Exit Do
+            k += 1
+        Loop
+        m_DistCode(256 + i) = k
+    Next
+End Sub
+
+'The order in which the lengths of the codes for code lengths are stored
+Private Function xofLengthOrder(ByVal i As Long) As Long
+    If i < 3 Then Return 16 + i
+    If i = 3 Then Return 0
+    Return If((i And 1) = 0, 8 + (i - 4) \ 2, 7 - (i - 5) \ 2)
+End Function
+
+'--- decompression
+
+'Reads bits, the lowest first
+Private Type XOFINPUT
+    iPos As Long
+    iEnd As Long
+    Bits As Long
+    n As Long
+    bBad As Boolean                 'there were not enough
+End Type
+
+'A Huffman code. The next 9 bits decide for the short ones.
+Private Type XOFCODE
+    Fast() As Long                  'symbol * 16 + length, or 0
+    Count() As Long                 'how many codes have a length
+    Symbol() As Long                'the symbols, by length
+End Type
+
+Private Function xofGetBits(ByRef Z As XOFINPUT, ByRef Src() As Byte, ByVal n As Long) As Long
+    Dim v As Long
+    Do While Z.n < n
+        If Z.iPos >= Z.iEnd Then
+            Z.bBad = True
+            Return 0
+        End If
+        Z.Bits = Z.Bits Or (CLng(Src(Z.iPos)) << Z.n)
+        Z.iPos += 1
+        Z.n += 8
+    Loop
+    v = Z.Bits And ((1& << n) - 1)
+    Z.Bits = Z.Bits >> n
+    Z.n -= n
+    Return v
+End Function
+
+'The code from the lengths L(iFirst) to L(iFirst + n - 1). False if there cannot be one.
+Private Function xofMakeCode(ByRef C As XOFCODE, ByRef L() As Long, ByVal iFirst As Long, ByVal n As Long) As Boolean
+    Dim Ofs(0 To 15) As Long
+    Dim i As Long, k As Long, nLeft As Long, Code As Long, r As Long, iSym As Long
+    ReDim C.Fast(0 To 511)
+    ReDim C.Count(0 To 15)
+    ReDim C.Symbol(0 To n)
+    For i = 0 To n - 1
+        C.Count(L(iFirst + i)) = C.Count(L(iFirst + i)) + 1
+    Next
+    C.Count(0) = 0
+    nLeft = 1
+    For i = 1 To 15
+        nLeft = 2 * nLeft - C.Count(i)
+        If nLeft < 0 Then Return False
+        If i < 15 Then Ofs(i + 1) = Ofs(i) + C.Count(i)
+    Next
+    For i = 0 To n - 1
+        k = L(iFirst + i)
+        If k > 0 Then
+            C.Symbol(Ofs(k)) = i
+            Ofs(k) = Ofs(k) + 1
+        End If
+    Next
+    'the table for the short codes, which come with their highest bit first
+    For k = 1 To 9
+        For i = 1 To C.Count(k)
+            r = xofReverse(Code, k)
+            Do While r < 512
+                C.Fast(r) = C.Symbol(iSym) * 16 + k
+                r += 1& << k
+            Loop
+            Code += 1
+            iSym += 1
+        Next
+        Code = 2 * Code
+    Next
+    Return True
+End Function
+
+'n bits the other way round
+Private Function xofReverse(ByVal v As Long, ByVal n As Long) As Long
+    Dim r As Long
+    Do While n > 0
+        r = r * 2 + (v And 1)
+        v = v >> 1
+        n -= 1
+    Loop
+    Return r
+End Function
+
+'The next symbol, or -1
+Private Function xofGetSymbol(ByRef Z As XOFINPUT, ByRef Src() As Byte, ByRef C As XOFCODE) As Long
+    Dim k As Long, Code As Long, iFirst As Long, iSym As Long, n As Long
+    Do While Z.n < 9 AndAlso Z.iPos < Z.iEnd
+        Z.Bits = Z.Bits Or (CLng(Src(Z.iPos)) << Z.n)
+        Z.iPos += 1
+        Z.n += 8
+    Loop
+    k = C.Fast(Z.Bits And 511)
+    n = k And 15
+    If k > 0 AndAlso n <= Z.n Then
+        Z.Bits = Z.Bits >> n
+        Z.n -= n
+        Return k >> 4
+    End If
+    'one bit after the other
+    For k = 1 To 15
+        Code = Code Or xofGetBits(Z, Src, 1)
+        If Z.bBad Then Return -1
+        n = C.Count(k)
+        If Code - n < iFirst Then Return C.Symbol(iSym + Code - iFirst)
+        iSym += n
+        iFirst = (iFirst + n) * 2
+        Code = Code * 2
+    Next
+    Return -1
+End Function
+
+'Decompresses a block that starts at Z.iPos to Dst, from iDst to iEnd - 1. Data can refer back to iFirst. False if they are broken.
+'The original leaves out the second size of stored data, which is there to check the first. bShort is that.
+Private Function xofInflate(ByRef Z As XOFINPUT, ByRef Src() As Byte, ByRef Dst() As Byte, ByVal iFirst As Long, ByVal iDst As Long, ByVal iEnd As Long, ByVal bShort As Boolean) As Boolean
+    Dim Lit As XOFCODE, Dist As XOFCODE
+    Dim i As Long, k As Long, n As Long, bLast As Long, Kind As Long
+    Do
+        bLast = xofGetBits(Z, Src, 1)
+        Kind = xofGetBits(Z, Src, 2)
+        If Z.bBad Then Return False
+        Select Case Kind
+            Case 0
+                'as it is, from the next byte on
+                k = xofGetBits(Z, Src, Z.n And 7)
+                n = xofGetBits(Z, Src, 16)
+                If Not bShort Then
+                    k = xofGetBits(Z, Src, 16)
+                    If (n Xor k) <> &HFFFF& Then Return False
+                End If
+                If Z.bBad Then Return False
+                'whole bytes that have been read ahead
+                Z.iPos -= Z.n \ 8
+                Z.Bits = 0
+                Z.n = 0
+                If n > Z.iEnd - Z.iPos OrElse n > iEnd - iDst Then Return False
+                If n > 0 Then CopyMemory Dst(iDst), Src(Z.iPos), n
+                iDst += n
+                Z.iPos += n
+            Case 1, 2
+                If Not xofReadCodes(Z, Src, Kind = 2, Lit, Dist) Then Return False
+                Do
+                    k = xofGetSymbol(Z, Src, Lit)
+                    If k < 0 Then Return False
+                    If k < 256 Then
+                        If iDst >= iEnd Then Return False
+                        Dst(iDst) = CByte(k)
+                        iDst += 1
+                    ElseIf k = 256 Then
+                        Exit Do
+                    Else
+                        If k > 285 Then Return False
+                        n = m_LenBase(k - 257) + 3 + xofGetBits(Z, Src, m_LenExtra(k - 257))
+                        k = xofGetSymbol(Z, Src, Dist)
+                        If k < 0 OrElse k > 29 Then Return False
+                        i = iDst - m_DistBase(k) - 1 - xofGetBits(Z, Src, m_DistExtra(k))
+                        If Z.bBad OrElse i < iFirst OrElse n > iEnd - iDst Then Return False
+                        Do While n > 0
+                            Dst(iDst) = Dst(i)
+                            iDst += 1
+                            i += 1
+                            n -= 1
+                        Loop
+                    End If
+                Loop
+            Case Else
+                Return False
+        End Select
+    Loop Until bLast <> 0
+    Return iDst = iEnd
+End Function
+
+'The codes for literals and lengths, and for distances: those that everyone knows, or some that are there in the data
+Private Function xofReadCodes(ByRef Z As XOFINPUT, ByRef Src() As Byte, ByVal bRead As Boolean, ByRef Lit As XOFCODE, ByRef Dist As XOFCODE) As Boolean
+    Dim L() As Long
+    Dim C As XOFCODE
+    Dim i As Long, k As Long, n As Long, v As Long, cLit As Long, cDist As Long
+    ReDim L(0 To 319)
+    If Not bRead Then
+        For i = 0 To 287
+            L(i) = If(i < 144, 8&, If(i < 256, 9&, If(i < 280, 7&, 8&)))
+        Next
+        For i = 288 To 317
+            L(i) = 5
+        Next
+        If Not xofMakeCode(Lit, L, 0, 288) Then Return False
+        Return xofMakeCode(Dist, L, 288, 30)
+    End If
+    cLit = 257 + xofGetBits(Z, Src, 5)
+    cDist = 1 + xofGetBits(Z, Src, 5)
+    n = 4 + xofGetBits(Z, Src, 4)
+    For i = 0 To n - 1
+        L(xofLengthOrder(i)) = xofGetBits(Z, Src, 3)
+    Next
+    If Z.bBad Then Return False
+    If Not xofMakeCode(C, L, 0, 19) Then Return False
+    ReDim L(0 To 319)
+    i = 0
+    Do While i < cLit + cDist
+        k = xofGetSymbol(Z, Src, C)
+        If k < 0 Then Return False
+        v = 0
+        n = 1
+        Select Case k
+            Case 16
+                If i = 0 Then Return False
+                v = L(i - 1)
+                n = 3 + xofGetBits(Z, Src, 2)
+            Case 17
+                n = 3 + xofGetBits(Z, Src, 3)
+            Case 18
+                n = 11 + xofGetBits(Z, Src, 7)
+            Case Else
+                v = k
+        End Select
+        If i + n > cLit + cDist Then Return False
+        Do While n > 0
+            L(i) = v
+            i += 1
+            n -= 1
+        Loop
+    Loop
+    If Z.bBad Then Return False
+    If Not xofMakeCode(Lit, L, 0, cLit) Then Return False
+    Return xofMakeCode(Dist, L, cLit, cDist)
+End Function
+
+'Decompresses a file: replaces F.Src and F.cb
+Private Function xofDecompress(ByRef F As XOFFILE) As Long
+    Dim Z As XOFINPUT, Z0 As XOFINPUT
+    Dim Dst() As Byte
+    Dim i As Long, k As Long, n As Long, iSrc As Long, iDst As Long
+    Dim bDone As Boolean
+    If F.cb < 20 Then Return E_FAIL
+    'the size that the file says does not matter, the blocks have to be right
+    n = 16
+    i = 20
+    Do While i < F.cb
+        If F.cb - i < 6 Then Return E_FAIL
+        n += F.Src(i) + F.Src(i + 1) * 256&
+        If F.Src(i + 4) <> 67 OrElse F.Src(i + 5) <> 75 Then Return E_FAIL
+        i += 4 + F.Src(i + 2) + F.Src(i + 3) * 256&
+        If i > F.cb Then Return E_FAIL
+    Loop
+    ReDim Dst(0 To n)
+    CopyMemory Dst(0), F.Src(0), 16
+    'only the header says that it was compressed
+    Dst(9) = CByte(If(F.bText, 120&, 105&))
+    Dst(10) = CByte(If(F.bText, 116&, 110&))
+    Dst(11) = 32
+    iDst = 16
+    i = 20
+    Do While i < F.cb
+        n = F.Src(i) + F.Src(i + 1) * 256&
+        iSrc = i + 6
+        i += 4 + F.Src(i + 2) + F.Src(i + 3) * 256&
+        bDone = False
+        For k = 0 To 1
+            If Not bDone Then
+                Z = Z0
+                Z.iPos = iSrc
+                Z.iEnd = i
+                bDone = xofInflate(Z, F.Src, Dst, 16, iDst, iDst + n, k = 1)
+            End If
+        Next
+        If Not bDone Then Return E_FAIL
+        iDst += n
+    Loop
+    F.Src = Dst
+    F.cb = iDst
+    Return S_OK
+End Function
+
+'--- compression
+
+'How many places with the same bytes the search for a match looks at. With 4096 the files are those of the original, byte for byte, but that
+'takes several times as long and does not make meshes smaller.
+Private Const XOF_MAXCHAIN As Long = 128
+
+Private Type XOFZIP
+    Win() As Byte                   'the 32K before the block, and the block
+    Head() As Long                  'the last place with a certain byte
+    Prev1() As Long                 'for each place the one before with the same byte,
+    Prev2() As Long                 '2 bytes,
+    Prev3() As Long                 'and 3 bytes
+    iPos As Long
+    nLeft As Long                   'bytes of the block from iPos on
+    iMatch As Long                  'where the longest match is that has been found last
+    'what is to be written next
+    iFirst As Long                  'where it starts in Win
+    n As Long
+    nMatches As Long
+    Sym() As Long                   'a byte, or length - 3
+    Dist() As Long                  '0 for a byte
+    FreqLit() As Long
+    FreqDist() As Long
+    'the compressed file
+    Out() As Byte
+    nOut As Long
+    Bits As Long
+    nBits As Long
+End Type
+
+Private Sub xofPutBits(ByRef Z As XOFZIP, ByVal v As Long, ByVal n As Long)
+    Z.Bits = Z.Bits Or (v << Z.nBits)
+    Z.nBits += n
+    Do While Z.nBits >= 8
+        Z.Out(Z.nOut) = CByte(Z.Bits And 255)
+        Z.nOut += 1
+        Z.Bits = Z.Bits >> 8
+        Z.nBits -= 8
+    Loop
+End Sub
+
+'Compresses S.Buf
+Private Sub xofCompress(ByRef S As XOFSAVE)
+    Dim Z As XOFZIP
+    Dim i As Long, k As Long, n As Long, iSize As Long
+    ReDim Z.Win(0 To &H10000 + 511)
+    ReDim Z.Head(0 To 255)
+    ReDim Z.Prev1(0 To &H7FFF)
+    ReDim Z.Prev2(0 To &H7FFF)
+    ReDim Z.Prev3(0 To &H7FFF)
+    ReDim Z.Sym(0 To &H7FFF)
+    ReDim Z.Dist(0 To &H7FFF)
+    ReDim Z.FreqLit(0 To 285)
+    ReDim Z.FreqDist(0 To 29)
+    Z.FreqLit(256) = 1
+    ReDim Z.Out(0 To &H1FFFF)
+    CopyMemory Z.Out(0), S.Buf(0), 16
+    Z.Out(9) = 122                                  'zip
+    Z.Out(10) = 105
+    Z.Out(11) = 112
+    CopyMemory Z.Out(16), S.cb, 4
+    Z.nOut = 20
+    For i = 16 To S.cb - 1 Step &H8000&
+        If i > 16 Then
+            'the last block becomes the one before
+            CopyMemory Z.Win(0), Z.Win(&H8000&), &H8000&
+            For k = 0 To 255
+                Z.Head(k) = If(Z.Head(k) < &H8000&, 0&, Z.Head(k) - &H8000&)
+            Next
+            For k = 0 To &H7FFF
+                Z.Prev1(k) = If(Z.Prev1(k) < &H8000&, 0&, Z.Prev1(k) - &H8000&)
+                Z.Prev2(k) = If(Z.Prev2(k) < &H8000&, 0&, Z.Prev2(k) - &H8000&)
+                Z.Prev3(k) = If(Z.Prev3(k) < &H8000&, 0&, Z.Prev3(k) - &H8000&)
+            Next
+        End If
+        n = S.cb - i
+        If n > &H8000& Then n = &H8000&
+        CopyMemory Z.Win(&H8000&), S.Buf(i), n
+        xofGrowBytes(Z.Out, Z.nOut + &H10000)
+        iSize = Z.nOut
+        Z.nOut += 4
+        xofZipBlock(Z, n)
+        k = Z.nOut - iSize - 4
+        CopyMemory Z.Out(iSize), n, 2
+        CopyMemory Z.Out(iSize + 2), k, 2
+    Next
+    S.Buf = Z.Out
+    S.cb = Z.nOut
+End Sub
+
+'Compresses the n bytes at Z.Win(&H8000)
+Private Sub xofZipBlock(ByRef Z As XOFZIP, ByVal n As Long)
+    Dim iHead As Long, nMatch As Long, nPrev As Long, iPrev As Long, i As Long
+    Dim bByte As Boolean, bFull As Boolean
+    xofPutBits(Z, 67, 8)                            'CK
+    xofPutBits(Z, 75, 8)
+    Z.iPos = &H8000&
+    Z.iFirst = Z.iPos
+    Z.nLeft = n
+    nMatch = 2
+    Do While Z.nLeft > 0
+        iHead = 0
+        If Z.nLeft > 1 Then iHead = xofZipInsert(Z)
+        nPrev = nMatch
+        iPrev = Z.iMatch
+        nMatch = 2
+        If iHead <> 0 AndAlso nPrev < 32 AndAlso Z.iPos - iHead < &H7EFB AndAlso Z.iPos < &HFFFD& Then
+            nMatch = xofZipMatch(Z, iHead, nPrev)
+            If nMatch > Z.nLeft Then nMatch = Z.nLeft
+            If nMatch = 3 AndAlso Z.iPos - Z.iMatch > &H1000 Then nMatch = 2
+        End If
+        If nPrev < 3 OrElse nPrev < nMatch Then
+            'the byte before this one, if it waits, does not become the start of a match
+            If bByte Then
+                If xofZipAdd(Z, 0, Z.Win(Z.iPos - 1)) Then xofZipWrite(Z, False)
+            End If
+            bByte = True
+            Z.iPos += 1
+            Z.nLeft -= 1
+        Else
+            bFull = xofZipAdd(Z, Z.iPos - 1 - iPrev, nPrev - 3)
+            Z.nLeft -= nPrev - 1
+            For i = 3 To nPrev
+                Z.iPos += 1
+                If Z.nLeft > 1 Then iHead = xofZipInsert(Z)
+            Next
+            Z.iPos += 1
+            bByte = False
+            nMatch = 2
+            If bFull Then xofZipWrite(Z, False)
+        End If
+    Loop
+    If bByte Then bFull = xofZipAdd(Z, 0, Z.Win(Z.iPos - 1))
+    xofZipWrite(Z, True)
+End Sub
+
+'Adds the place Z.iPos to the lists. Returns the last place with the same three bytes, or 0.
+Private Function xofZipInsert(ByRef Z As XOFZIP) As Long
+    Dim s As Long, h As Long, k As Long, iEnd As Long, nSteps As Long
+    s = Z.iPos
+    k = s And &H7FFF
+    iEnd = If(s > &H7EFA, s - &H7EFA, 0&)
+    nSteps = XOF_MAXCHAIN
+    h = Z.Head(Z.Win(s))
+    Z.Head(Z.Win(s)) = s
+    Z.Prev1(k) = h
+    Do While h <> 0
+        If Z.Win(h + 1) = Z.Win(s + 1) Then Exit Do
+        h = Z.Prev1(h And &H7FFF)
+        nSteps -= 1
+        If h <= iEnd OrElse nSteps = 0 Then h = 0
+    Loop
+    Z.Prev2(k) = h
+    Do While h <> 0
+        If Z.Win(h + 2) = Z.Win(s + 2) Then Exit Do
+        h = Z.Prev2(h And &H7FFF)
+        nSteps -= 1
+        If h <= iEnd OrElse nSteps = 0 Then h = 0
+    Loop
+    Z.Prev3(k) = h
+    Return h
+End Function
+
+'The length of the longest match for Z.iPos at h or a place before, if it is longer than n, else n
+Private Function xofZipMatch(ByRef Z As XOFZIP, ByVal h As Long, ByVal n As Long) As Long
+    Dim s As Long, k As Long, iEnd As Long, nSteps As Long
+    s = Z.iPos
+    iEnd = If(s > &H7EFA, s - &H7EFA, 0&)
+    nSteps = XOF_MAXCHAIN
+    Do
+        If Z.Win(h + n) = Z.Win(s + n) AndAlso Z.Win(h + n - 1) = Z.Win(s + n - 1) Then
+            k = 0
+            Do While k < 258 AndAlso Z.Win(h + k) = Z.Win(s + k)
+                k += 1
+            Loop
+            If k > n Then
+                Z.iMatch = h
+                n = k
+                If k = 258 Then Return k
+            End If
+        End If
+        h = Z.Prev3(h And &H7FFF)
+        nSteps -= 1
+    Loop While h > iEnd AndAlso nSteps > 0
+    Return n
+End Function
+
+'Adds a byte (Dist = 0) or a match. Returns whether it is time to write.
+Private Function xofZipAdd(ByRef Z As XOFZIP, ByVal Dist As Long, ByVal Sym As Long) As Boolean
+    Dim i As Long, cb As Long
+    Z.Sym(Z.n) = Sym
+    Z.Dist(Z.n) = Dist
+    Z.n += 1
+    If Dist = 0 Then
+        Z.FreqLit(Sym) = Z.FreqLit(Sym) + 1
+    Else
+        i = m_LenCode(Sym) + 257
+        Z.FreqLit(i) = Z.FreqLit(i) + 1
+        i = xofDistCode(Dist)
+        Z.FreqDist(i) = Z.FreqDist(i) + 1
+        Z.nMatches += 1
+    End If
+    If (Z.n And &HFFF) = 0 AndAlso Z.nMatches < Z.n \ 2 Then
+        'it is if this will be less than half the size
+        cb = Z.n * 8
+        For i = 0 To 29
+            cb += Z.FreqDist(i) * (5 + m_DistExtra(i))
+        Next
+        If cb \ 8 < (Z.iPos - Z.iFirst) \ 2 Then Return True
+    End If
+    Return Z.n = &H7FFF
+End Function
+
+Private Function xofDistCode(ByVal Dist As Long) As Long
+    Dist -= 1
+    If Dist < 256 Then Return m_DistCode(Dist)
+    Return m_DistCode(256 + (Dist >> 7))
+End Function
+
+'Writes what there is, with the codes that everyone knows or with others that are written before it, whichever takes less
+Private Sub xofZipWrite(ByRef Z As XOFZIP, ByVal bLast As Boolean)
+    Dim LitBits() As Long, LitCode() As Long, DistBits() As Long, DistCode() As Long
+    Dim LenBits() As Long, LenCode() As Long, FreqLen() As Long, Runs() As Long
+    Dim i As Long, k As Long, cLit As Long, cDist As Long, cLen As Long, nRuns As Long, nOwn As Long, nFixed As Long
+    cLit = xofHuffman(Z.FreqLit, 286, 15, LitBits, LitCode)
+    cDist = xofHuffman(Z.FreqDist, 30, 15, DistBits, DistCode)
+    ReDim Runs(0 To 319)
+    ReDim FreqLen(0 To 18)
+    xofZipRuns(LitBits, cLit, Runs, nRuns)
+    xofZipRuns(DistBits, cDist, Runs, nRuns)
+    For i = 0 To nRuns - 1
+        k = Runs(i) And 31
+        FreqLen(k) = FreqLen(k) + 1
+        nOwn += If(k < 16, 0&, If(k = 16, 2&, If(k = 17, 3&, 7&)))
+    Next
+    k = xofHuffman(FreqLen, 19, 7, LenBits, LenCode)
+    cLen = 19
+    Do While cLen > 4 AndAlso LenBits(xofLengthOrder(cLen - 1)) = 0
+        cLen -= 1
+    Loop
+    'the sizes in bits
+    nOwn += 14 + 3 * cLen
+    For i = 0 To 18
+        nOwn += FreqLen(i) * LenBits(i)
+    Next
+    For i = 0 To 285
+        nOwn += Z.FreqLit(i) * LitBits(i)
+        nFixed += Z.FreqLit(i) * xofFixedBits(i)
+    Next
+    For i = 0 To 29
+        nOwn += Z.FreqDist(i) * DistBits(i)
+        nFixed += Z.FreqDist(i) * 5
+    Next
+    '(the extra bits are the same in both)
+    k = 0
+    For i = 0 To 28
+        k += Z.FreqLit(257 + i) * m_LenExtra(i)
+    Next
+    For i = 0 To 29
+        k += Z.FreqDist(i) * m_DistExtra(i)
+    Next
+    If (nFixed + k + 10) \ 8 <= (nOwn + k + 10) \ 8 Then
+        xofPutBits(Z, If(bLast, 3&, 2&), 3)
+        For i = 0 To 285
+            LitBits(i) = xofFixedBits(i)
+        Next
+        ReDim Preserve LitBits(0 To 287)
+        LitBits(286) = 8
+        LitBits(287) = 8
+        xofHuffmanCodes(LitBits, 288, LitCode)
+        For i = 0 To 29
+            DistBits(i) = 5
+        Next
+        xofHuffmanCodes(DistBits, 30, DistCode)
+    Else
+        xofPutBits(Z, If(bLast, 5&, 4&), 3)
+        xofPutBits(Z, cLit - 257, 5)
+        xofPutBits(Z, cDist - 1, 5)
+        xofPutBits(Z, cLen - 4, 4)
+        For i = 0 To cLen - 1
+            xofPutBits(Z, LenBits(xofLengthOrder(i)), 3)
+        Next
+        For i = 0 To nRuns - 1
+            k = Runs(i) And 31
+            xofPutBits(Z, LenCode(k), LenBits(k))
+            If k >= 16 Then xofPutBits(Z, Runs(i) >> 5, If(k = 16, 2&, If(k = 17, 3&, 7&)))
+        Next
+    End If
+
+    For i = 0 To Z.n - 1
+        k = Z.Sym(i)
+        If Z.Dist(i) = 0 Then
+            xofPutBits(Z, LitCode(k), LitBits(k))
+        Else
+            cLen = m_LenCode(k)
+            xofPutBits(Z, LitCode(257 + cLen), LitBits(257 + cLen))
+            If m_LenExtra(cLen) > 0 Then xofPutBits(Z, k - m_LenBase(cLen), m_LenExtra(cLen))
+            k = xofDistCode(Z.Dist(i))
+            xofPutBits(Z, DistCode(k), DistBits(k))
+            If m_DistExtra(k) > 0 Then xofPutBits(Z, Z.Dist(i) - 1 - m_DistBase(k), m_DistExtra(k))
+        End If
+    Next
+    xofPutBits(Z, LitCode(256), LitBits(256))
+    If bLast AndAlso Z.nBits > 0 Then xofPutBits(Z, 0, 8 - Z.nBits)
+
+    Z.iFirst = Z.iPos
+    Z.n = 0
+    Z.nMatches = 0
+    ReDim Z.FreqLit(0 To 285)
+    ReDim Z.FreqDist(0 To 29)
+    Z.FreqLit(256) = 1
+End Sub
+
+'Bits of the codes for bytes and lengths that everyone knows
+Private Function xofFixedBits(ByVal i As Long) As Long
+    If i < 144 OrElse i > 279 Then Return 8
+    Return If(i < 256, 9&, 7&)
+End Function
+
+'Packs the lengths of n codes: 0 to 15 are lengths, 16 repeats the last one 3 to 6 times, 17 and 18 stand for 3 to 10 and 11 to 138 zeros.
+'How many times is in the bits from 5 on.
+Private Sub xofZipRuns(ByRef L() As Long, ByVal n As Long, ByRef Runs() As Long, ByRef nRuns As Long)
+    Dim i As Long, k As Long, v As Long, nMax As Long, nMin As Long, vPrev As Long, vNext As Long
+    vPrev = -1
+    nMax = If(L(0) = 0, 138&, 7&)
+    nMin = If(L(0) = 0, 3&, 4&)
+    For i = 0 To n - 1
+        v = L(i)
+        vNext = -1
+        If i < n - 1 Then vNext = L(i + 1)
+        k += 1
+        If k >= nMax OrElse v <> vNext Then
+            If k >= nMin AndAlso v <> 0 Then
+                If v <> vPrev Then
+                    Runs(nRuns) = v
+                    nRuns += 1
+                    k -= 1
+                End If
+                Runs(nRuns) = 16 Or ((k - 3) << 5)
+                nRuns += 1
+            ElseIf k >= nMin Then
+                Runs(nRuns) = If(k <= 10, 17 Or ((k - 3) << 5), 18 Or ((k - 11) << 5))
+                nRuns += 1
+            Else
+                Do While k > 0
+                    Runs(nRuns) = v
+                    nRuns += 1
+                    k -= 1
+                Loop
+            End If
+            k = 0
+            vPrev = v
+            nMax = If(vNext = 0, 138&, If(v = vNext, 6&, 7&))
+            nMin = If(vNext = 0 OrElse v = vNext, 3&, 4&)
+        End If
+    Next
+End Sub
+
+'Huffman codes for n symbols that occur Freq(i) times, with nMax bits at most. Returns the number of the last one that has a code + 1.
+Private Function xofHuffman(ByRef Freq() As Long, ByVal n As Long, ByVal nMax As Long, ByRef Bits() As Long, ByRef Codes() As Long) As Long
+    Dim Heap() As Long, F() As Long, Depth() As Long, Parent() As Long, Count() As Long, NodeBits() As Long
+    Dim i As Long, k As Long, m As Long, iLast As Long, nHeap As Long, iTop As Long, iNode As Long, nOver As Long, nSize As Long
+    nSize = 2 * n + 1
+    ReDim Heap(0 To nSize)
+    ReDim F(0 To nSize)
+    ReDim Depth(0 To nSize)
+    ReDim Parent(0 To nSize)
+    ReDim NodeBits(0 To nSize)
+    ReDim Count(0 To 15)
+    iLast = -1
+    For i = 0 To n - 1
+        F(i) = Freq(i)
+        If F(i) <> 0 Then
+            nHeap += 1
+            Heap(nHeap) = i
+            iLast = i
+        End If
+    Next
+    'there have to be two
+    Do While nHeap < 2
+        k = 0
+        If iLast < 2 Then
+            iLast += 1
+            k = iLast
+        End If
+        nHeap += 1
+        Heap(nHeap) = k
+        F(k) = 1
+    Loop
+    For i = nHeap \ 2 To 1 Step -1
+        xofSift(Heap, nHeap, F, Depth, i)
+    Next
+    'the two rarest ones get a common parent, until there is only one left. Heap keeps them from the end, the rarest last.
+    iNode = n
+    iTop = nSize
+    Do
+        k = Heap(1)
+        Heap(1) = Heap(nHeap)
+        nHeap -= 1
+        xofSift(Heap, nHeap, F, Depth, 1)
+        m = Heap(1)
+        iTop -= 2
+        Heap(iTop + 1) = k
+        Heap(iTop) = m
+        F(iNode) = F(k) + F(m)
+        Depth(iNode) = If(Depth(k) >= Depth(m), Depth(k), Depth(m)) + 1
+        Parent(k) = iNode
+        Parent(m) = iNode
+        Heap(1) = iNode
+        iNode += 1
+        xofSift(Heap, nHeap, F, Depth, 1)
+    Loop While nHeap >= 2
+
+    'bits. The last node has none.
+    For i = iTop To nSize - 1
+        m = Heap(i)
+        k = NodeBits(Parent(m)) + 1
+        If k > nMax Then
+            k = nMax
+            nOver += 1
+        End If
+        NodeBits(m) = k
+        If m < n Then Count(k) = Count(k) + 1
+    Next
+    If nOver > 0 Then
+        'codes that are too long: others have to get longer
+        Do While nOver > 0
+            k = nMax - 1
+            Do While Count(k) = 0
+                k -= 1
+            Loop
+            Count(k) = Count(k) - 1
+            Count(k + 1) = Count(k + 1) + 2
+            Count(nMax) = Count(nMax) - 1
+            nOver -= 2
+        Loop
+        i = nSize
+        For k = nMax To 1 Step -1
+            m = Count(k)
+            Do While m > 0
+                i -= 1
+                If Heap(i) < n Then
+                    NodeBits(Heap(i)) = k
+                    m -= 1
+                End If
+            Loop
+        Next
+    End If
+    ReDim Bits(0 To n - 1)
+    For i = 0 To n - 1
+        Bits(i) = If(i <= iLast AndAlso F(i) <> 0, NodeBits(i), 0&)
+    Next
+    xofHuffmanCodes(Bits, n, Codes)
+    Return iLast + 1
+End Function
+
+'Moves the node at i down to where it belongs: the rarest one is Heap(1), and none is rarer than the one above it
+Private Sub xofSift(ByRef Heap() As Long, ByVal nHeap As Long, ByRef F() As Long, ByRef Depth() As Long, ByVal i As Long)
+    Dim v As Long, j As Long
+    v = Heap(i)
+    j = 2 * i
+    Do While j <= nHeap
+        If j < nHeap Then
+            If xofRarer(F, Depth, Heap(j + 1), Heap(j)) Then j += 1
+        End If
+        If xofRarer(F, Depth, v, Heap(j)) Then Exit Do
+        Heap(i) = Heap(j)
+        i = j
+        j = 2 * i
+    Loop
+    Heap(i) = v
+End Sub
+
+Private Function xofRarer(ByRef F() As Long, ByRef Depth() As Long, ByVal i As Long, ByVal k As Long) As Boolean
+    If F(i) <> F(k) Then Return F(i) < F(k)
+    Return Depth(i) <= Depth(k)
+End Function
+
+'The codes that belong to these lengths, with the first bit lowest
+Private Sub xofHuffmanCodes(ByRef Bits() As Long, ByVal n As Long, ByRef Codes() As Long)
+    Dim NextCode(0 To 16) As Long, Count(0 To 15) As Long
+    Dim i As Long
+    ReDim Codes(0 To n - 1)
+    For i = 0 To n - 1
+        Count(Bits(i)) = Count(Bits(i)) + 1
+    Next
+    Count(0) = 0
+    For i = 1 To 15
+        NextCode(i) = (NextCode(i - 1) + Count(i - 1)) * 2
+    Next
+    For i = 0 To n - 1
+        If Bits(i) > 0 Then
+            Codes(i) = xofReverse(NextCode(Bits(i)), Bits(i))
+            NextCode(Bits(i)) = NextCode(Bits(i)) + 1
+        End If
+    Next
+End Sub
+
+' ---------------------------------------------------------------------------------------
+'  IDirectXFile
+' ---------------------------------------------------------------------------------------
+
+'ANSI text as a normal String
+Private Function xofWide(ByVal p As LongPtr) As String
+    Dim s As String
+    Dim n As Long
+    If p = 0 Then Return ""
+    n = MultiByteToWideChar(CP_ACP, 0, p, -1, 0, 0)
+    If n < 2 Then Return ""
+    s = Space$(n)
+    n = MultiByteToWideChar(CP_ACP, 0, p, -1, StrPtr(s), n)
+    Return Left$(s, n - 1)
+End Function
+
+'All of a file. The original has it open as long as the enum object exists.
+Private Function xofReadFile(ByVal sFile As String, ByRef F As XOFFILE) As Long
+    Dim hFile As LongPtr
+    Dim cb As LongLong
+    Dim got As Long, hr As Long
+    hFile = CreateFileW(StrPtr(sFile), GENERIC_READ, FILE_SHARE_READ, ByVal vbNullPtr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, 0)
+    If hFile = INVALID_HANDLE_VALUE Then Return DXFILEERR_FILENOTFOUND
+    On Error GoTo Failed
+    hr = DXFILEERR_BADFILE
+    If GetFileSizeEx(hFile, cb) <> 0 AndAlso cb > 0 Then
+        If cb > &H7FFFFFF0 Then
+            hr = DXFILEERR_BADALLOC
+        Else
+            F.cb = CLng(cb)
+            ReDim F.Src(0 To F.cb)
+            If ReadFile(hFile, F.Src(0), F.cb, got, ByVal vbNullPtr) <> 0 AndAlso got = F.cb Then hr = S_OK
+        End If
+    End If
+    CloseHandle hFile
+    Return hr
+Failed:
+    CloseHandle hFile
+    Return DXFILEERR_BADALLOC
+End Function
+
+Private Function xofReadMemory(ByVal p As LongPtr, ByVal cb As Long, ByRef F As XOFFILE) As Long
+    If p = 0 OrElse cb = 0 Then Return DXFILEERR_BADVALUE
+    If cb < 0 Then Return DXFILEERR_BADALLOC
+    F.cb = cb
+    ReDim F.Src(0 To cb)
+    CopyMemory F.Src(0), ByVal p, cb
+    Return S_OK
+End Function
+
+'Name and type are ANSI, or numbers
+Private Function xofReadResource(ByRef R As DXFILELOADRESOURCE, ByRef F As XOFFILE) As Long
+    Dim hInfo As LongPtr, hRes As LongPtr, p As LongPtr
+    Dim sName As String, sType As String
+    Dim pName As LongPtr, pType As LongPtr
+    pName = R.lpName
+    pType = R.lpType
+    If (pName And Not &HFFFF&) <> 0 Then
+        sName = xofWide(pName)
+        pName = StrPtr(sName)
+    End If
+    If (pType And Not &HFFFF&) <> 0 Then
+        sType = xofWide(pType)
+        pType = StrPtr(sType)
+    End If
+    hInfo = FindResourceW(R.hModule, pName, pType)
+    If hInfo = 0 Then Return DXFILEERR_RESOURCENOTFOUND
+    hRes = LoadResource(R.hModule, hInfo)
+    If hRes <> 0 Then p = LockResource(hRes)
+    If p = 0 OrElse SizeofResource(R.hModule, hInfo) <= 0 Then Return DXFILEERR_BADRESOURCE
+    Return xofReadMemory(p, SizeofResource(R.hModule, hInfo), F)
+End Function
+
+'Waits until all of it is here. The original reads while the rest is still on its way.
+Private Function xofReadUrl(ByVal sUrl As String, ByRef F As XOFFILE) As Long
+    Dim pStream As IStream
+    Dim n As Long, hr As Long
+    On Error Resume Next
+    hr = URLOpenBlockingStreamW(Nothing, StrPtr(sUrl), pStream, 0, Nothing)
+    If Err.Number <> 0 Then Return DXFILEERR_NOINTERNET
+    If hr < 0 OrElse pStream Is Nothing Then Return DXFILEERR_URLNOTFOUND
+    ReDim F.Src(0 To &HFFFF&)
+    Do
+        xofGrowBytes(F.Src, F.cb + &H10000)
+        If Err.Number <> 0 Then Return DXFILEERR_BADALLOC
+        n = pStream.Read(F.Src(F.cb), &HFFFF&)
+        If Err.LastHresult < 0 Then Return DXFILEERR_URLNOTFOUND
+        F.cb += n
+    Loop While n > 0
+    If F.cb = 0 Then Return DXFILEERR_BADFILE
+    F.Src(F.cb) = 0
+    Return S_OK
+End Function
+
+'The Long at position i of a file, or 0 behind its end
+Private Function xofLongAt(ByRef F As XOFFILE, ByVal i As Long) As Long
+    Dim v As Long
+    If i + 4 <= F.cb Then CopyMemory v, F.Src(i), 4
+    Return v
+End Function
+
+'Looks at the first 16 bytes: "xof ", version, format, and the size of floats. As a Long the first of 4 characters is the lowest byte.
+Private Function xofOpen(ByRef F As XOFFILE) As Long
+    Dim hr As Long
+    Dim bZip As Boolean
+    If xofLongAt(F, 0) <> &H20666F78 Then Return DXFILEERR_BADFILETYPE
+    Select Case xofLongAt(F, 4)
+        Case &H33303330, &H32303330             '"0303", "0302"
+        Case Else
+            Return DXFILEERR_BADFILEVERSION
+    End Select
+    Select Case xofLongAt(F, 8)
+        Case &H20747874                         '"txt "
+            F.bText = True
+        Case &H206E6962                         '"bin "
+        Case &H70697A74                         '"tzip"
+            F.bText = True
+            bZip = True
+        Case &H70697A62                         '"bzip"
+            bZip = True
+        Case Else
+            Return DXFILEERR_BADFILETYPE
+    End Select
+    If F.cb < 16 Then Return DXFILEERR_BADFILETYPE
+    Select Case xofLongAt(F, 12)
+        Case &H32333030                         '"0032"
+            F.cbFloat = 4
+        Case &H34363030                         '"0064"
+            F.cbFloat = 8
+        Case Else
+            Return DXFILEERR_BADFILEFLOATSIZE
+    End Select
+    If bZip Then
+        hr = xofDecompress(F)
+        If hr <> S_OK Then Return hr
+    End If
+    F.iPos = 16
+    F.State = XOFST_MORE
+    ReDim F.V(0 To 255)
+    ReDim F.VKind(0 To 255)
+    ReDim F.Txt(0 To 255)
+    ReDim F.Out(0 To 255)
+    Return S_OK
+End Function
+
+'Reads the source of CreateEnumObject
+Private Function xofLoad(ByRef F As XOFFILE, ByVal pvSource As LongPtr, ByVal Options As Long) As Long
+    Dim M As DXFILELOADMEMORY
+    Dim R As DXFILELOADRESOURCE
+    Dim hr As Long
+    On Error GoTo Failed
+    'in this order, if there are several
+    If (Options And DXFILELOAD_FROMRESOURCE) <> 0 Then
+        CopyMemory R, ByVal pvSource, LenB(R)
+        hr = xofReadResource(R, F)
+    ElseIf (Options And DXFILELOAD_FROMMEMORY) <> 0 Then
+        CopyMemory M, ByVal pvSource, LenB(M)
+        hr = xofReadMemory(M.lpMemory, M.dSize, F)
+    ElseIf (Options And DXFILELOAD_FROMURL) <> 0 Then
+        hr = xofReadUrl(xofWide(pvSource), F)
+    ElseIf (Options And DXFILELOAD_FROMSTREAM) <> 0 Then
+        hr = DXFILEERR_NOTDONEYET
+    Else
+        hr = xofReadFile(xofWide(pvSource), F)
+    End If
+    If hr = S_OK Then hr = xofOpen(F)
+    Return hr
+Failed:
+    Return xofErrHr(Err.Number)
+End Function
+
+Private Function xofFileCreateEnumObject(ByRef This As XOFOBJ, ByVal pvSource As LongPtr, ByVal dwLoadOptions As Long, ByVal ppEnumObj As LongPtr) As Long
+    UNREFERENCED_PARAMETER(This)
+    Dim p As LongPtr
+    Dim hr As Long
+    If ppEnumObj = 0 OrElse pvSource = 0 Then Return DXFILEERR_BADVALUE
+    xofClear ppEnumObj
+    p = xofObjNew(XOFOBJ_ENUM, LenB(Of XOFFILE))
+    If p = 0 Then Return DXFILEERR_BADALLOC
+    xofFileInit ByVal p
+    'without the lock: nothing else knows the object, and this can take a while
+    hr = xofLoad(ByVal p, pvSource, dwLoadOptions)
+    If hr <> S_OK Then
+        xofObjRelease ByVal p
+        Return hr
+    End If
+    CopyMemory ByVal ppEnumObj, p, LenB(Of LongPtr)
+    Return S_OK
+End Function
+
+Private Sub xofFileInit(ByRef F As XOFFILE)
+    F.cUse = 1
+End Sub
+
+Private Function xofFileCreateSaveObject(ByRef This As XOFOBJ, ByVal szFileName As LongPtr, ByVal dwFileFormat As Long, ByVal ppSaveObj As LongPtr) As Long
+    UNREFERENCED_PARAMETER(This)
+    Dim p As LongPtr
+    Dim hr As Long
+    If ppSaveObj = 0 OrElse szFileName = 0 Then Return DXFILEERR_BADVALUE
+    xofClear ppSaveObj
+    If (dwFileFormat And Not 3&) <> 0 Then Return DXFILEERR_BADVALUE
+    p = xofObjNew(XOFOBJ_SAVE, LenB(Of XOFSAVE))
+    If p = 0 Then Return DXFILEERR_BADALLOC
+    hr = xofSaveInit(ByVal p, szFileName, dwFileFormat)
+    If hr <> S_OK Then
+        xofObjRelease ByVal p
+        Return hr
+    End If
+    CopyMemory ByVal ppSaveObj, p, LenB(Of LongPtr)
+    Return S_OK
+End Function
+
+'Reads a file in memory for its templates. That ends at the first object.
+Private Function xofFileRegisterTemplates(ByRef This As XOFOBJ, ByVal pvData As LongPtr, ByVal cbSize As Long) As Long
+    UNREFERENCED_PARAMETER(This)
+    Dim F As XOFFILE
+    Dim p As LongPtr
+    Dim hr As Long
+    On Error GoTo Failed
+    hr = xofReadMemory(pvData, cbSize, F)
+    If hr = S_OK Then hr = xofOpen(F)
+    If hr <> S_OK Then Return hr
+    AcquireSRWLockExclusive m_Lock
+    hr = xofNext(F, p)
+    xofFileClose F
+    ReleaseSRWLockExclusive m_Lock
+    Return If(hr = DXFILEERR_NOMOREOBJECTS, S_OK, hr)
+Failed:
+    Return xofErrHr(Err.Number)
+End Function
+
+[Description("Creates an object that reads and writes .x files, in text, binary and compressed form. Native implementation of d3dxof.dll's DirectXFileCreate, which exists only in 32 bit. Names, texts and MIME types are ANSI strings (StrConv(s, vbFromUnicode)) as in the original, and strings in the data of objects are pointers to such.")]
+Public Function DirectXFileCreate(ByRef lplpDirectXFile As IDirectXFile) As Long
+    Dim p As LongPtr
+    Dim i As Long
+    If VarPtr(lplpDirectXFile) = 0 Then Return DXFILEERR_BADVALUE
+    AcquireSRWLockExclusive m_Lock
+    If m_vtXFile(0) = 0 Then
+        m_Pow10(0) = 1
+        For i = 1 To 22
+            m_Pow10(i) = m_Pow10(i - 1) * 10
+        Next
+        xofZipTables()
+        xofTables()
+    End If
+    ReleaseSRWLockExclusive m_Lock
+    p = xofObjNew(XOFOBJ_XFILE, LenB(Of XOFOBJ))
+    If p = 0 Then Return DXFILEERR_BADALLOC
+    Set lplpDirectXFile = Nothing
+    CopyMemory ByVal VarPtr(lplpDirectXFile), p, LenB(Of LongPtr)
+    Return DXFILE_OK
+End Function
+
+#End Region
+
+End Module
+
+#End If
+#End If
+#End If

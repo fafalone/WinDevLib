@@ -1,4 +1,94 @@
 
+
+- Add remaining IENamespaceControl.idl (now 100%)
+
+
+**Update (v9.5.780, 30 Dec 2026):**
+- Added public constants for the WinDevLib package version: WINDEVLIB_MAJOR, WINDEVLIB_MINOR, and WINDEVLIB_BUILD. WINDEVLIB_REVISION exists but is unused in public versions; you could use this for custom builds.
+- Direct3D 8 and D3DX8 were 32bit only, so unlike some other components in dx8vb.dll WDL couldn't offer a 64bit upgrade; now it can:  
+  I've forked and created a custom build of https://github.com/crosire/d3d8to9, found at https://github.com/fafalone/d3d8to9, that transparently replaces D3D8 with a translation layer to D3D9.
+  WinDevLib then offers a full re-implementation of D3DX8 and D3DXOF which works under 64bit as well. NOTE: Most names conflict with D3DX9, so all versions for 8 use D3DX8 instead of just D3DX in the interface/type/API name.
+  This is still experimental and has only been tested on small demos.
+- Add tbs.h 100% (TPM info)
+- Update D3D12 content to SDK version 620/preview 722
+- WDL_RTL_BYTESWAP functionality has been reversed; Emit() intrinsics are now preferred because the DLL exports are x86-only.
+- Add missing No-ByVal-UDT branch for RtlValidProcessProtection/RtlTestProtectedAccess, IDCompositionAnimation
+- Implemented ByVal UDT support for IPresentationManager, FwpsOpenToken0, IMFCapturePhotoConfirmation, IAudioSystemEffects3
+- Some additional undocumented shell content
+- (API Standards, BREAKING CHANGE) Should use ByVal/ByRef (Interface) instead of ByVal LongPtr: SHCreateShellItem, SHMultiFileProperties, IViewObject::SetAdvise/GetAdvise, IDCompositionDevice[2]::CreateTransformGroup, IDCompositionDevice2::CreateTransform3DGroup, ID3D11ShaderReflection::GetConstantBufferByIndex/GetConstantBufferByName/GetVariableByName, ID3D11LibraryReflection::GetFunctionByIndex 
+- (API Standards, BREAKING CHANGE) Should use ByRef (Type) instead of ByVal LongPtr: StrRetToBuf[A,W], RegQueryInfoKey[A,W], RtlImageRvaToVa, GetXStateFeaturesMask, SetXStateFeaturesMask, RtlDestroyQueryDebugBuffer, DbgUiWaitStateChange, CryptUIWizFreeDigitalSignContext, CryptAcquireCertificatePrivateKey, CertFreeCertificateContext, IPropertyBag2_Write_Proxy, IAudioClient::Initialize, IAudioClient3::InitializeSharedAudioStream, IHardwareAudioEngineBase::SetEngineDeviceFormat, IPerChannelDbLevel::SetLevelAllChannels
+- (API Standards, breaking change) CallWindowProc[A,W], SendDriverMessage, winmm *Driver calls, lParam should be As Any since it doesn't typically point back into tB code
+- (API Standards, breaking change) ITypeInfo.CreateInstance and Invoke aren't hard coded to IDispatch in the SDK, so they use Any now. Additional, Invoke's pVarResult member is now the proper ByRef Variant. The old version will remain available as ITypeInfoDisp. Also, CreateInstance's first argument should be ByVal As IUnknown instead of ByRef As Any.
+- (API Standards, breaking change) Some type member names changed to match SDK/WDK
+- (Breaking change) GET_POINTERID_WPARAM, GET_DEVICE_LPARAM and GET_MOUSEORKEY_LPARAM now just return Long for better compatibility with their usage; previously you'd need to almost always wrap them with CIntToUInt.
+- (Bug fix) Missing method: ICompositionFramePresentStatistics, IMFMediaEngineVideoRendererEffect
+- (Bug fix) Missing argument: CM_Open_DevNode_Key[_Ex], IPolicyConfig[Vista]::Get/SetPropertyValue
+- (Bug fix) Missing member: SERVERSILO_DIAGNOSTIC_INFORMATION, COPYFILE2_INFO_ERROR, D3DLVERTEX, WICImageParameters (No-DirectX branch)
+- (Bug fix) Extra argument: GetStringType[W] (note: yes, the -W arguments differ from -A), HttpQueryRequestProperty
+- (Bug fix) Incorrect alias: SetWindowLongPtrA (32bit), SetClassLongPtrW (32bit), InitiateSystemShutdown, InitiateSystemShutdownEx
+- (Bug fix) HBITMAP_UserSize* functions are exported by ole32.dll, not oleaut32.dll.
+- (Bug fix) HtmlHelp[A,W] are exported from hhctrl.ocx
+- (Bug fix) Coding error: SECURITY_MANDATORY_LABEL_AUTHORITY, IDListContainerIsConsistent, IsPropVariantString, IsVariantString, InitVariantFromDispatch, InitVariantFromIDList, FILE_ID_128_IS_INVALID, MAKE_INVALID_FILE_ID_128, LdrNameOrIdFromResourceEntry, TpInitializeCallbackEnviron, RtlConvertLongToLuid, D3D_SET_OBJECT_NAME_N_W, D3D_SET_OBJECT_NAME_A, WLAN_API_*, NETIO_SUCCESS, DNS_TEXT_RECORD_LENGTH, IS_SPECIAL_OID_INFO_ALGID, MFGetAttributeString, Pack2UINT32AsUINT64, MakeARGB, XMASWAP2BYTES, XACT3DApply
+- (Bug fix) RTM_ macro implementations were all marked Private; several had coding errors, most took a struct as ByVal LongPtr instead of ByRef.
+- (Bug fix) InitVariantFromString completely differs from the PropVariant version (VT_BSTR vs VT_LPWSTR for starters), but it re-used that code.
+- (Bug fix) Union substitute padding incorrect: MMTIME, PROCESS_DEVICEMAP_INFORMATION_EX, DHCP_OPTION_SCOPE_INFO
+- (Bug fix) Union substitute array size incorrect: EVENT_TRACE_PROFILE_ADD_INFORMATION_V2
+- (Bug fix) Argument type incorrect: HtmlHelpA, VectorFromBstr, GetLongPathNameTransacted[A,W], IDWriteTextAnalysisSink::SetLineBreakpoints, MFPutWorkItemEx[2], MFPutWaitingWorkItem, MFScheduleWorkItemEx, IOleUndoManager::DiscardFrom/UndoTo/RedoTo, CreateOleAdviseHolder, D3DDisassemble10Effect, IPlayToSourceClassFactory::CreateInstance, IDefaultFolderMenuInitialize::Initialize, IFrameworkInputPane::Advise, IMediaObject::Get/SetInputMaxLatency, IVMRImageCompositor::CompositeImage
+- (Bug fix) Member type incorrect: VM_COUNTERS_EX2.SharedCommitUsage, ICreateTypeInfo::SetFuncAndParamNames, BITMAPINFO.bmiColors, FILE_DIRECTORY_INFORMATION Time members, SYSTEM_OBJECT_INFORMATION.NameInfo, DMO_OUTPUT_DATA_BUFFER.rtTimestamp/.rtTimelength
+- (Bug fix) Constant type incorrect: AUDIO_MIN_FRAMERATE, AUDIO_MAX_FRAMERATE, DS3D_MINCONEANGLE, DSFXCHORUS_PHASE_MIN/MAX, DSFXFLANGER_PHASE_MIN/MAX
+- (Bug fix) Argument should be ByRef: CM_Get_Next_Res_Des[_Ex], SetThreadToken, ScriptFreeCache, ScriptShape, ScriptPlace, ScriptTextOut, ScriptGetCMap, ScriptGetGlyphABCWidth, ScriptGetFontProperties, ScriptCacheGetHeight, ScriptShapeOpenType, ScriptPlaceOpenType, ScriptGetFontScriptTags, ScriptGetFontLanguageTags, ScriptGetFontFeatureTags, ScriptGetFontAlternateGlyphs, ScriptSubstituteSingleGlyph, ScriptPositionSingleGlyph, IOleInPlaceSite::GetWindowContext (No-ByVal-UDT branch only), NtOpenJobObject, IDWriteFactory::CreateFontFace, HttpOpenRequest[A,W], DnsQuery[A,W,UTF8], HttpPrepareUrl, NCryptUnprotectSecret, OpenPersonalTrustDBDialogEx, IMediaObject::GetInputMaxLatency, IMFContentDecryptionModuleFactory::CreateContentDecryptionModuleAccess, MFCreatePresentationDescriptor, MFCreateStreamDescriptor
+- (Bug fix) Argument should be ByVal SetupScanFileQueue[A,W], PdhSetCounterScaleFactor, PdhGetDataSourceTimeRangeH, PdhSetLogSetRunID, SHCreateItemFromRelativeName, WSASetEvent
+- (Bug fix) Return type incorrect: CreateTypeLib ([PreserveSig(False)] variant), RUNTIME_REPORT_TYPE_TO_MASK, WaitForPrinterChange, INetworkListManager::GetNetworkConnection
+- (Bug fix) Should be a Sub: SHGetSettings, MapGenericMask
+- (Bug fix) Should not be a Sub: UrlCombine[A,W], UrlCanonicalizeA[A,W]
+- (Bug fix) Return type incorrect: FindExecutable[A,W], CopyAcceleratorTable[A,W], GetMenuBarInfo, SetupCloseFileQueue
+- (Bug fix) Use of ANSI type in Unicode item: GCP_RESULTSA.lpGlyphs, WKSTA_INFO_101.wki101_lanroot, ACTRL_ACCESS_ENTRYW
+- (Bug fix) Use of Unicode type in ANSI item: EnumPrinterDataExA, IDXGIInfoQueue::AddMessage, DnsReplaceRecordSetA, DnsModifyRecordsInSet_A
+- (Bug fix) OUTLINETEXTMETRICA string members are offsets, not regular strings, so should use LongPtr to avoid inappropriate frees.
+- (Bug fix) Value incorrect: MSV1_0_PACKAGE_NAMEW_LENGTH, LSAD_AES256_ENC, MAC_KEY_STRING_LENGTH, HHWIN_PROP_NO_TOOLBAR, RGB_GAMMA_MIN, MAX_FOREST_TRUST_BINARY_DATA_SIZE, IDCARETTIMER, ID_TME_TIMER, POWER_INFORMATION_BBR_DIRECT_ACCESS_REQUEST_CATEGORY_MASK_RAW, IMAGE_ARCHIVE_START, IMAGE_ARCHIVE_END, IMAGE_ARCHIVE_PAD, SYSTEM_STORE_REGISTRATION_INFORMATION_VERSION, IID_ID3D12CommandQueue1, IID_ID3D12StateObjectDatabase, D3DCOMPILE_OPTIMIZATION_LEVEL3, EAP_MAX_TYPES, URLACTION_NETWORK_CURR_MAX, NL_MAX_METRIC_COMPONENT, CRED_TARGETNAME_ATTRIBUTE_CACHEDINTERACTIVE_LENGTH, CRED_TARGETNAME_ATTRIBUTE_REMOTEINTERACTIVE_LENGTH, CRED_TARGETNAME_ATTRIBUTE_NETWORKCLEARTEXT_LENGTH, CRED_TARGETNAME_ATTRIBUTE_NETWORK_LENGTH, CRED_TARGETNAME_ATTRIBUTE_SERVICE_LENGTH, CRED_TARGETNAME_ATTRIBUTE_INTERACTIVE_LENGTH, CRED_TARGETNAME_ATTRIBUTE_BATCH_LENGTH, CRED_TARGETNAME_ATTRIBUTE_NAME_LENGTH, CRED_TARGETNAME_ATTRIBUTE_TARGET_LENGTH, CRED_TARGETNAME_LEGACYGENERIC_NAMESPACE_LENGTH, CRED_TARGETNAME_DOMAIN_NAMESPACE_LENGTH, CRED_SESSION_WILDCARD_NAME_LENGTH, CREDUI_MAX_PACKED_CREDENTIALS_LENGTH, CERT_CHAIN_MAX_URL_RETRIEVAL_BYTE_COUNT_DEFAULT, CERT_CHAIN_OCSP_VALIDITY_SECONDS_DEFAULT, CRYPTNET_URL_CACHE_DEFAULT_FLUSH_EXEMPT_SECONDS_DEFAULT, CRYPTNET_PRE_FETCH_MAX_MAX_AGE_SECONDS_DEFAULT, CRYPTNET_PRE_FETCH_MIN_OCSP_VALIDITY_PERIOD_SECONDS_DEFAULT, IID_IMFMediaEvent, IID_IVMRVideoStreamControl, AudioObjectType_BottomBackLeft, WAVE_FORMAT_XMA
+- (Bug fix) Constant type incorrect: TOUCHPREDICTIONPARAMETERS_DEFAULT_LATENCY/_SAMPLETIME/_USE_HW_TIMESTAMP, RECOVERY_MAX_PING_INTERVAL, XAUDIO2_DEFAULT_FILTER_ONEOVERQ
+- (Bug fix) Name typo or incorrect: URL_PART_PASSWORD (was URL_PART_PASSshort), ITypeLib::GetTypeInfoOfGuid (was GetTypeInfoOfIID), TLIBATTR/CUSTDATAITEM/TYPEATTR.guid (was .iid), RTL_USER_PROCESS_PARAMETERS.CurrentDirector(i)es, ID3D12ShaderReflection::GetNumInterfaces(lots), IP_ADAPTER_WINS_SERVER_ADDRESS_LH (was _XP), WSADATA.lpVendorInfo (was lpVenderInfo), IMFCaptureRecordSink::SetOutputByt(e)Stream, IMFCapturePhotoSink::SetOutputByt(e)Stream, InputQPSettings.step (was -s)
+- (Bug fix) Definition incorrect for x64: OleUIUpdateLinksW, IDXGISwapChain2::GetFrameLatencyWaitableObject, IInternetSecurityManagerEx2::QueryCustomPolicyEx2, IsPenEvent
+- (Bug fix) PAGESET_TOLASTPAGE is assigned to a Long so shouldn't be Integer -1.
+- (Bug fix) ANSI type/call can't use String due to pointer ownership and/or location: OLEUICONVERTA.lpszUserType/lpszDefLabel, OLEUIPASTEENTRYA.lpstrFormatName/lpstrResultText, OLEUICHANGESOURCEA.lpszDisplayName/lpszFrom/lpszTo; **dozens in wdInternet, for full list see https://github.com/fafalone/WinDevLib/blob/main/BugFixReports/wdInternetANSI.txt **; **dozens in wdAPICrypto, for full list see https://github.com/fafalone/WinDevLib/blob/main/BugFixReports/wdAPICryptoANSI.txt **
+- (Bug fix) Should be in kernelbase, not kernel32: QueryInterruptTimePrecise, QueryUnbiasedInterruptTimePrecise, QueryInterruptTime, QueryAuxiliaryCounterFrequency, ConvertAuxiliaryCounterToPerformanceCounter, ConvertPerformanceCounterToAuxiliaryCounter
+- (Bug fix) _wcsrev is only exported by msmvcrt, not ntdll.
+- (Bug fix) SYSTEM_BOOT_ENVIRONMENT_INFORMATION had the custom bitfield flagset union substitute in the wrong location
+- (Bug fix) PROCESS_UPTIME_INFORMATION had the custom bitfield substitute laid out wrong
+- (Bug fix) PEB/PEB_XP split of AppCompatFlags to use enum flagset laid out wrong
+- (Bug fix) Double indirection should be ByRef LongPtr: SearchPath[A], GetFullPathNameA, GetFullPathNameTransactedA, GetSecurityInfo, IDxcCompilerArgs::AddArguments[UTF8], HlinkCreateShortcut, CredMarshalCredential[A], IEnumDMO::Next, IMFPluginControl::GetPreferredClsidByIndex, IMFTimedTextTrack::GetInBandMetadataTrackDispatchType, IMFMediaKeySession2::get_KeyStatuses, IMFContentDecryptionModuleSession::GetSessionId, IMFContentDecryptionModuleSession::GetKeyStatuses, IMFContentDecryptionModule::GetProtectionSystemIds, IMFContentDecryptionModuleAccess::GetKeySystem
+- (Bug fix) PBI_BITFIELD bottom 2/3rds of binary literals one bit off
+- (Bug fix) ID2D1LinearGradientBrush and ID2D1RadialGradientBrush.GetGradientStopCollection No-ByVal-UDT branches can't be rewritten as functions because they're `void` methods, random junk would be read as an HRESULT and may trigger an error where none occurred.
+- (Bug fix) IDXGIInfoQueue::GetStorageFilter No-ByVal-UDT branch should be a Sub like the main branch
+- (Bug fix) IDXGIInfoQueue::PopRetrievalFilter No-ByVal-UDT branch missing [PreserveSig]
+- (Bug fix) ID3DInclude should Extend Nothing instead of IUnknown
+- (Bug fix) IURLSearchHook2 should Extend IURLSearchHook instead of IUnknown
+- (Bug fix) IMFSampleGrabberSinkCallback[2] should extend the interfaces they inherit from instead of repeat their methods (tB allows this on `Implements`)
+- (Bug fix) Proper [out] semantics for UIPropertyToInterface
+- (Bug fix) WINDEVLIB_LITE missing content in wdInternet.twin, wdD3D.twin, wdDSound, wdXPS.twin and wdOPC.twin
+- (Bug fix) XAudio2CutoffFrequencyToOnePoleCoefficient, XAudio2CutoffFrequencyToRadians, D3DRGB/D3DRGBA, QOS_ADD_OVERHEAD and QOS_SUBTRACT_OVERHEAD rounded where C/C++ truncates
+- (Bug fix) Missing [PackingAlignment(n)]: WINHTTP_FAST_FORWARDING_STATUS
+- (Bug fix) Incorrect custom enum assignment: WlanGetAvailableNetworkList[2]
+- (Bug fix) Cannot use As String for argument expecting array of strings: RegisterMediaTypeClass, RegisterMediaTypes
+- (Bug fix) DavRegisterAuthCallback, DavGetTheLockOwnerOfTheFile, DavInvalidateCache, DavCancelConnectionsToServer and DavUnregisterAuthCallback should be in davclnt.dll, not netapi32.dll.
+- (Bug fix) IN4ADDR_ANY, IN4ADDR_LOOPBACK, IN4ADDR_BROADCAST and IN4ADDR_NONE should be Long constants, not IN_ADDR structs
+- (Bug fix) WINHTTP_PROXY_RESULT_ENTRY.ProxyScheme uses the WININET INTERNET_SCHEME enum instead of INTERNET_SCHEME_WINHTTP; INTERNET_STATUS_CALLBACK used the WINHTTP version of status values instead of INET_STATUS_VALUES
+- (Bug fix) IOCTL_TCP_QUERY_INFORMATION_EX missing &H
+- (Bug fix) Incorrect calling convention: GetOwnerModuleFromPidAndInfo (there was an _stdcall alt but the main was _cdecl; it's _stdcall)
+- (Bug fix) HI32, LO32, Pack2UINT32AsUINT64, Unpack2UINT32AsUINT64, PackSize, UnpackSize, PackRatio and UnpackRatio were mistakenly marked Private
+- (Bug fix) Use of tag name instead of proper name: ASF_FLAT_PICTURE, ASF_FLAT_SYNCHRONISED_LYRICS (were ASFFlatPicture and ASFFlatSynchronisedLyrics)
+- (Bug fix) GdipCreateBitmapFromDirectDrawSurface had a placeholder byref as any for a previously undefined ByVal IDirectDrawSurface7; it's been defined a while now so this has been fixed.
+- (Bug fix) GpFillModeAlternate and GpFillModeWinding were deleted as the official names (no Gp-) were already defined. The enum is now an alias.
+- (Bug fix) Syntax error when WDL_XAUDIO8 set
+- (Bug fix) Overflow from implicit Integer type in constant math: XMA_READBUFFER_MAX_BYTES
+- (Bug fix) dxva2trace.h region of wdDXVA, wdMIME, OLE Databases (wdDB.twin), XACT Audio (wdXACT.twin), Windows Parental Controls (wdWPC.twin) and Active IMM (wdActiveIMM.twin) excluded from WINDEVLIB_LITE due to numerous usage of full version content. Kernel Streaming (wdAPIKS.twin) should have been excluded to begin with and now is.
+- (Bug fix) Various other minor changes to correct WINDEVLIB_LITE missing items errors
+- (Bug fix) Duplicate definitions: ICMP6_ISTYPEINFORMATIONAL and ICMP6_ISTYPEERROR
+- (Bug fix) SHLoadLibraryFromItem and SHLoadLibraryFromKnownFolder should return error HRESULTs instead of raising runtime errors
+- (Bug fix) SecureZeroMemory should return the pointer instead of nothing
+- (Bug fix) GetSystemErrorString and GetNtErrorString used inappropriately small buffers, so some strings that existed would return "" instead.
+- (Bug fix) GDI_DIBSIZE/GDI__DIBSIZE used signed Long math, so would overflow on e.g. on 24bit bitmap exceeding 40000 × 20000 where C wouldn't.
+
 **Update (v9.5.778, 13 Dec 2026):**
 - NOTE: This is the start of the second pass bugs audit.
 - Add neutral-named aliases of IShellLink, ICopyHook, INewShortcutHook, and IExtractIcon along with corresponding IID_ functions
@@ -3033,7 +3123,7 @@ RmRemoveFilter
 
 **Update (v3.0.10, 16 Feb 2023):** Added all missing Direct2D interfaces/types/enums and corrected bugs in slDirectX.
 
-**Update (v2.9.90):** EXPERIEMENTAL: Added Direct3D 11 and 12.
+**Update (v2.9.90):** EXPERIMENTAL: Added Direct3D 11 and 12.
 
 **Update (v2.9.85):** 
 

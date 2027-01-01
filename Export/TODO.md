@@ -10,31 +10,31 @@ wdAccessible.twin - COMPLETE
 wdActiveIMM.twin - COMPLETE
 wdAD.twin - COMPLETE
 wdAMSI.twin - COMPLETE
-wdAPI.twin - COMPLETE
+wdAPI.twin - COMPLETE (pass 2)
 wdAPIBio.twin - COMPLETE
 wdAPIBluetooth.twin - COMPLETE
 wdAPICld.twin - COMPLETE
 wdAPIComCtl.twin - COMPLETE (pass 2)
-wdAPICrypto.twin - COMPLETE
+wdAPICrypto.twin - COMPLETE (pass 2)
 wdAPIDbgHlp.twin - COMPLETE
 wdAPIFlt.twin - COMPLETE
 wdAPIHID.twin - COMPLETE
 wdAPIInterlocked.twin - COMPLETE
 wdAPIKS.twin - COMPLETE
-wdAPINTKernel.twin - COMPLETE
+wdAPINTKernel.twin - COMPLETE (pass 2)
 wdAPISdkddkver.twin - COMPLETE
 wdAPISL.twin - COMPLETE
-wdAPIWFP.twin - COMPLETE
+wdAPIWFP.twin - COMPLETE (pass 2)
 wdAPIWIM.twin - COMPLETE
-wdAPIWLAN.twin - COMPLETE
+wdAPIWLAN.twin - COMPLETE (pass 2)
 wdAppModel.twin - COMPLETE
 wdAppX.twin - COMPLETE
 wdBITS.twin - COMPLETE
 wdCodecAPI.twin - COMPLETE
-wdCOM.twin - COMPLETE
-wdCoreAudio.twin - COMPLETE
+wdCOM.twin - COMPLETE (pass 2)
+wdCoreAudio.twin - COMPLETE (pass 2)
 wdCredProv.twin - COMPLETE
-wdD3D.twin - COMPLETE
+wdD3D.twin - COMPLETE (pass 2)
 wdD3D10.twin - COMPLETE
 wdD3D12Video.twin - COMPLETE
 wdD3D8.twin - COMPLETE
@@ -48,36 +48,36 @@ wdDirectManip.twin - COMPLETE
 wdDirectML.twin - COMPLETE
 wdDirectPlay.twin - COMPLETE
 wdDirectShow.twin - COMPLETE
-wdDirectX.twin - COMPLETE
+wdDirectX.twin - COMPLETE (pass 2)
 wdDiskQuota.twin - COMPLETE
 wdDMusic.twin - COMPLETE
 wdDragDropConst.twin - COMPLETE
 wdDShowBDA.twin - COMPLETE
-wdDSound.twin - COMPLETE
+wdDSound.twin - COMPLETE (pass 2)
 wdDStorage.twin - COMPLETE
 wdDXVA.twin - COMPLETE
 wdETW.twin - COMPLETE
-wdExplorer.twin - COMPLETE
+wdExplorer.twin - COMPLETE (pass 2)
 wdFileHist.twin - COMPLETE
-wdGDIP.twin - COMPLETE
+wdGDIP.twin - COMPLETE (pass 2)
 wdGL.twin - COMPLETE
 wdGP.twin - COMPLETE
-wdHelpers.twin - COMPLETE
+wdHelpers.twin - COMPLETE (pass 2)
 wdICM.twin - COMPLETE
 wdIID.twin - COMPLETE
 wdIMAPI.twin - COMPLETE
 wdImgUtil.twin - COMPLETE
-wdInternet.twin - COMPLETE
+wdInternet.twin - COMPLETE (pass 2)
 wdInterop.twin - COMPLETE
 wdIOCTL.twin - COMPLETE
 wdLegacy.twin - COMPLETE
 wdManipulations.twin - COMPLETE
-wdMF.twin - COMPLETE
+wdMF.twin - COMPLETE (pass 2)
 wdMIME.twin - COMPLETE
 wdMSIME.twin - COMPLETE
 wdNetcon.twin - COMPLETE
-wdOLE.twin - COMPLETE
-wdOPC.twin - COMPLETE
+wdOLE.twin - COMPLETE (pass 2)
+wdOPC.twin - COMPLETE (pass 2)
 wdPhotoAcq.twin - COMPLETE
 wdPKEY.twin - COMPLETE
 wdPrintNotify.twin - COMPLETE
@@ -99,18 +99,18 @@ wdTablet.twin - COMPLETE
 wdTaskScheduler.twin - COMPLETE
 wdTelephony.twin - COMPLETE
 wdTransactions.twin - COMPLETE
-wdTypedef.twin - COMPLETE
-wdTypelib.twin - COMPLETE
-wdUIAnimation.twin - COMPLETE
-wdUIRibbon.twin - COMPLETE
+wdTypedef.twin - COMPLETE (pass 2)
+wdTypelib.twin - COMPLETE (pass 2)
+wdUIAnimation.twin - COMPLETE (pass 2)
+wdUIRibbon.twin - COMPLETE (pass 2)
 wdUPNP.twin - COMPLETE
 wdVDS.twin - COMPLETE
 wdVFW.twin - COMPLETE
 wdWBEM.twin - COMPLETE
 wdWCN.twin - COMPLETE
 wdWebservices.twin
-wdWebView2.twin - COMPLETE
-wdWIC.twin - COMPLETE
+wdWebView2.twin - COMPLETE (pass 2)
+wdWIC.twin - COMPLETE (pass 2)
 wdWinML.twin - COMPLETE
 wdWinRTBase.twin - COMPLETE
 wdWMDM.twin - COMPLETE
@@ -118,15 +118,30 @@ wdWPC.twin - COMPLETE
 wdWSC.twin - COMPLETE
 wdWsMan.twin - COMPLETE
 wdWTS.twin - COMPLETE
-wdXACT.twin - COMPLETE
-wdXAudio.twin - COMPLETE
+wdXACT.twin - COMPLETE (pass 2)
+wdXAudio.twin - COMPLETE (pass 2)
 wdXML.twin - COMPLETE
-wdXPS.twin - COMPLETE
+wdXPS.twin - COMPLETE (pass 2)
 ```
+pending (upcoming w/ scan complete)
+
+wdD3D9.twin / wdD3D10.twin
+wdDirectShow
+wdDirectDraw.twin, wdDXVA.twin
+wdAccessible.twin
+wdAPIKS
+
 
 - as soon as derived interface dupe method name bug fixed, search wdDirectX for 5( 6( etc
+Renamed to avoid an inherited name:
+L745 IDWriteFontFace1.GetGdiCompatibleMetrics1 and L959 IDWriteFactory2.CreateGlyphRunAnalysis2.
+L3265, L3290 and L3327, ID2D1Device5/6/7.CreateDeviceContext5/6/7.
+L3271, L3296 and L3333, ID2D1Factory6/7/8.CreateDevice6/7/8.
+The earlier ones kept the SDK name and are in item 14: CreateDevice in ID2D1Factory2–5 and CreateDeviceContext in ID2D1Device1–4.
+Same-interface overloads: L3194–3196 ID2D1SvgElement.SetAttributeValueC/B/A and L3197–3199 GetAttributeValueC/B/A. d2d1svg.h L1172–1251 names them SetAttributeValue and GetAttributeValue.
 
 - missing content from wdInternet and wdAPICrypto audit; Long for BOOL and missing content from wdSearch etc audit
+- optional alignment additions in wdAPINTKernel pass2
 
 - non-error tasks in audit review for wdAPI
 
@@ -183,7 +198,7 @@ wdXPS.twin - COMPLETE
 
 - When Implements for [PreserveSig] is supported, uncomment attr on IAdviseSink[2,Ex], IDWriteFontDownloadListener
 
-- When ByVal for SAFEARRAY is supported, change wdAccessible, wdTabet and wdTaskScheduler types (search "* As ") 
+- When ByVal for SAFEARRAY is supported, change wdAccessible, wdTabet, BstrFromVector and wdTaskScheduler types (search "* As ") 
 
 - IN6_IS_ADDR_ inlined funcs in ws2ipdef.h
 
@@ -274,72 +289,87 @@ Excluded from completed %:
 Basic Coverage: excludes macros, callbacks->delegates, ANSI APIs (though most are covered), and other headers from #include statements.\
 Anything else missing is a bug and a report should be filed
 Verified 100% basic coverage (for SDK 10.0.22621.0 minimum, most for 10.0.26100.0);  
-    winuser.h,UtilApiSet.h,processtopologyapi.h,msdelta.h,handleapi.h,cfgmgr32.h,ole2.h,avrt.h,KnownFolders.h,keycredmgr.h,mcx.h,windef.h,winver.h,dlgs.h,
-    realtimeapiset.h,msime.h,msimeapi.h,ws2atm.h,ws2ipdef.h,ws2tcpip.h,ws2bth.h,VersionHelpers.h,minwinbase.h,wsman.h,wcmapi.h,nb30.h,GPEdit.h,InputPanelConfiguration.h,commoncontrols.h,commoncontrols.idl,
-    WinEFS.h,winstring.h,qos2.h,traffic.h,qosobjs.h,qos.h,qossp.h,bluetoothleapis.h,bluetoothapis.h,bthsdpdef.h,fhcfg.h,fhsvcctl.h,fhstatus.h,fherrors.h,
-    fwpmu.h,ipsectypes.h,iketypes.h,fdi_fcitypes.h,fdi.h,fci.h,namespaceapi.h,physicalmonitorenumerationapi.h,highlevelmonitorconfigurationapi.h,combaseapi.h,
-    lowlevelmonitorconfigurationapi.h,wmistr.h,evntcons.h,wincodec.h,wincodec.idl,wincodecsdk.h,wincodecsdk.idl,WinML.h,sysinfoapi.h,cderr.h,commctrl.h,
-    ShellScalingApi.h,imagehlp.h,dbghelp.h,interlockedapi.h,upnp.h,upnp.idl,upnphost.h,upnphost.idl,RTWorkQ.h,wlanapi.h,magnification.h,threadpoolapiset.h,
-    cfapi.h,amsi.h,tokenbinding.h,WcnApi.h,WcnTypes.h,WcnDevice.h,WcnFunctionDiscoveryKeys.h,lmserver.h,cimfs.h,icmpapi.h,LMJoin.h,LMMsg.h,LMShare.h,
-    ObjSel.h,DSClient.h,security.h,minschannel.h,sspi.h,issper16.h,credssp.h,vbinterf.h,vdserr.h,vdscmprv.idl,vsprvcm.idl,vdshwprv.idl,vdscmmn.idl,
-    vdslun.idl,vdssp.idl,vdshp.idl,vdsvd.idl,vds.idl,vdshpcm.idl,vds.h,vdshwprv.h,vdslun.h,vdssys.h,directml.h,restartmanager.h,dde.h,ddeml.h,zmouse.h,
-    winbio_err.h,winbio_ioctl.h,winbio_types.h,winbio.h,winsvc.h,mssign.h,shellapi.h,bits.idl,bits1_5.idl,bits2_0.idl,bits2_5.idl,bits3_0.idl,bits4_0.idl,
-    bits5_0.h,bits10_1.h,bits10_2.h,bits10_3.h,bitscfg.h,qmgr.h,bits2_0.h,bits2_5.h,bits3_0.h,bits4_0.h,bits5_0.idl,bits10_1.idl,bits10_2.idl,bits10_3.idl,
-    bitscfg.h,qmgr.h,bitsmsg.h,dwrite.h,dwrite_1.h,dwrite_2.h,dwrite_3.h,shdeprecated.h,UserEnv.h,mscat.h,processenv.h,netioapi.h,iwscapi.h,wscapi.h,http.h,
-    WebEvnts.idl,WebEvnts.h,propkey.h,propkeydef.h,winsafer.h,powerbase.h,powersetting.h,powrprof.h,synchapi.h,dpa_dsa.h,DocumentTarget.idl,DocumentTarget.h,
-    propsys.h,SrRestorePtApi.h,compressapi.h,wincrypt.h,dpapi.h,mssip.h,memoryapi.h,wintrust.h,bcrypt.h,ncrypt.h,ncryptprotect.h,mobsync.h,ProcessSnapshot.h,
-    wincred.h,winhttp.h,websocket.h,photoacquire.h,oleacc.h,sddl.h,securitybaseapi.h,dssec.h,oleauto.h,olectl.h,newdev.h,processthreadsapi.h,virtdisk.h,
-    cryptuiapi.h,limits.h,evntrace.h,evntprov.h,relogger.h,relogger.idl,WinNls.h,WinNls32.h,ktmtypes.h,ktmw32.h,fileapi.h,AccCtrl.h,AclAPI.h,dbt.h,TlHelp32.h,winnetwk.h,
-    enclaveapi.h,wincon.h,wincontypes.h,consoleapi.h,consoleapi2.h,consoleapi3.h,winreg.h,lsalookup.h,adtgen.h,authz.h,cfg.h,sfc.h,secext.h,AudioAPOTypes.h,
-    audioclient.h,audioclient.idl,audioclientactivationparams.h,audioendpoints.h,audioendpoints.idl,audioenginebaseapo.h,audioenginebaseapo.idl,
-    audioengineendpoint.h,audioengineendpoint.idl,audiomediatype.h,audiomediatype.idl,audiostatemonitorapi.h,audiopolicy.h,audiopolicy.idl,audiosessiontypes.h,
-    devicetopology.h,devicetopology.idl,endpointvolume.h,mmdeviceapi.h,spatialaudioclient.h,spatialaudiohrtf.h,spatialaudiometadata.h,l2cmn.h,wlantypes.h,
-    ndis\ObjectHeader.h,eaptypes.h,gdiplusflat.h,GdiplusImaging.h,imapi.h,manipulations.h,manipulations.idl,propsys.h,propsys.idl,spellcheck.h,spellcheck.idl,spellcheckprovider.h,
-    spellcheckprovider.idl,structuredquerycondition.h,structuredquerycondition.idl,threadpoollegacyapiset.h,thumbcache.h,thumbcache.idl,thumbnailstreamcache.h,
-    thumbnailstreamcache.idl,timezoneapi.h,TOM.h,tdh.h,winres.h,UIRibbon.h,UIRibbon.idl,UIRibbonKeydef.h,UIRibbonPropertyHelpers.h,UIAutomationClient.h,
-    UIAutomationClient.idl,UIAutomationCore.h,UIAutomationCore.idl,UIAnimation.h,UIAnimation.idl,shtypes.h,shtypes.idl,TextServ.h,servprov.h,ServProv.Idl,
-    shappmgr.h,shappmgr.idl,shobjidl.h,ShObjIdl.idl,shlobj.h*,richedit.h,richole.h,shimgdata.h,uxtheme.h,mmsystem.h,mmsyscom.h,mciapi.h,mmiscapi.h,mmiscapi2.h,playsoundapi.h,
-    mmeapi.h,timeapi.h,joystickapi.h,commdlg.h,cderr.h,prsht.h,prsht.idl,comctrl.h,ShlObj_core.h,ShObjidl_core.h,ShObjidl_core.idl,credentialprovider.h,
-    credentialprovider.idl,aclui.h,RadioMgr.h,RadioMgr.idl,PortableDevice.h,PortableDeviceAPI.h,PortableDeviceAPI.idl,portabledeviceclassextension.h,
-    portabledeviceclassextension.idl,portabledevicetypes.h,portabledevicetypes.idl,dsound.h,WinDNS.h,dstorage.h,dstorageerr.h,wininet.h,propapi.h,psapi.h,
-    propidl.h,propidl.idl,propidlbase.h,propidlbase.idl,propsys.idl,propsys.h,propvarutil.h,Xinput.h,winperf.h,perflib.h,spapidef.h,devpropdef.h,devpkey.h,
-    devguid.h,setupapi.h,prnasnot.h,winspool.h,libloaderapi.h,libloaderapi2.h,ioapiset.h,wingdi.h,coml2api.h,evr9.h,dxgi.h,dxgi.idl,dxgi1_2.h,dxgi1_2.idl,
-    dxgi1_3.h,dxgi1_3.idl,dxgi1_4.h,dxgi1_4.idl,dxgi1_5.h,dxgi1_5.idl,dxgi1_6.h,dxgi1_6.idl,dxgi1_7.h,dxgi1_7.idl,DXGI_Messages.h,dxgitype.h,dxgitype.idl,dxgicommon.h,dxgicommon.idl,dxgidebug.h,
-    ntlsa.h,vsstyle.h,vssym32.h,usp10.h,xapo.h,xapofx.h,xaudio2.h,xaudio2fx.h,x3daudio.h,hrtfapoapi.h,WpdShellExtension.h,WpdMtpExtensions.h,evr.h,evr.idl,d3d11.h,d3d11.idl,
-    d3d11_2.h,d3d11_2.idl,d3d11_3.h,d3d11_3.idl,d3d11_4.h,d3d11_4.idl,d3d11on12.h,d3d11on12.idl,d3d11sdklayers.h,d3d11sdklayers.idl,d3d11shadertracing.h,d3d11shader.h,d2d1.h,d2d1_1.h,d2d1_2.h,d2d1_3.h,d2d1effectauthor.h,d2d1effectauthor_1.h,d2d1effects.h,d2dbasetypes.h,
-    d2d1effects_1.h,d2d1effects_2.h,d2d1svg.h,d3dcommon.h,d3dcommon.idl,d3d10.h,d3d10.idl,d3d10misc.h,d3d10shader.h,d3d10effects.h,
-    d2derr.h,d3d10sdklayers.h,d3d10sdklayers.idl,d3d10_1shader.h,d3d10_1.h,d3d10_1.idl,d3dcsx.h,presentation.idl,presentationtypes.h,presentationtypes.idl,wldp.h,webauthn.h,webauthnplugin.h,
-    ActivityCoordinator.h,ActivityCoordinatorTypes.h,ActivScp.h,ActivScp.idl,atacct.h,lm.h,lmcons.h,lmaccess.h,lmalert.h,lmapibuf.h,lmat.h,lmaudit.h,lmconfig.h,
-    lmerrlog.h,lmjoin.h,lmmsg.h,lmremutl.h,lmrepl.h,lmserver.h,lmshare.h,lmsname.h,lmstats.h,lmsvc.h,lmuse.h,lmuseflg.h,lmwksta.h,lmerr.h,lmdfs.h,poclass.h,
-    datetimeapi.h,ElsCore.h,ElsSrvc.h,Gb18030.h,stringsetapi.h,ime.h,imm.h,tcpestats.h,tcpmib.h,mprapidef.h,ipifcons.h,ifdef.h,nldef.h,ipmib.h,iprtrmib.h,
-    ipexport.h,iptypes.h,iphlpapi.h,winsmcrd.h,SCardErr.h,winscard.h,schannel.h,axcore.idl,devenum.idl,axextendedenums.h,mediaerr.h,dxva.h,dxva9typ.h,dxva2api.h,
-    dxva2api.idl,dxvahd.h,dxvahd.idl,dxva2trace.h,dxva2SWDev.h,icodecapi.h,wmcontainer.h,medparam.h,medparam.idl,mediaobj.h,mediaobj.idl,dmoreg.h,ksopmapi.h,opmapi.h,opmapi.idl,
-    d3dx9core.h,d3d9x.h,d3dx9anim.h,d3d9xshader.h,d3d9xtex.h,d3dx9xof.h,d3dx9mesh.h,d3dx9shape.h,d3dx11core.h,d3dx11tex.h,d3dx11async.h,d3d12compatibility.h,d3d12compatibility.idl,
-    d3d12shader.h,d3d12video.h,d3d12video.idl,d3d12.h,d3d12.idl,D3D12MarkerApiEnums.idl,d3d12compiler.h,d3d12compiler.idl,
-    fltUserStructures.h,fltUser.h,SpOrder.h,Filter.h,Filterr.h,NTQuery.h,apiquery2.h,appnotify.h,DeleteBrowsingHistory.h,DeleteBrowsingHistory.idl,
-    cpl.h,cplext.h,ddraw.h,ddstream.h,ddstream.idl,vmr9.h,vmr9.idl,vmrender.idl,amvideo.h,Dvp.h,uuids.h,amaudio.h,evcode.h,dyngraph.idl,dvdmedia.h,edevdefs.h,qnetwork.h,
-    xprtdefs.h,axextend.idl,amparse.h,vidcap.h,vidcap.idl,videoacc.h,videoacc.idl,dmodshow.h,dmodshow.idl,CameraUIControl.h,CameraUIControl.idl,austream.h,austream.idl,il21dec.h,
-    iwstdec.h,dvdif.h,strmif.h,strmif.idl,control.h,control.idl,amstream.h,amstream.idl,amva.h,sherrors.h,bcp47mrm.h,regbag.h,regbag.idl,wimgapi.h,lsalookupi.h,
-    bdatypes.h,bdaiface_enums.h,bdaiface.h,bdaiface.idl,mpeg2structs.h,Mpeg2Structs.idl,Mpeg2Bits.h,Mpeg2Data.h,Mpeg2Data.idl,Mpeg2PsiParser.idl,AtscPsipParser.h,
-    callobj.h,callobj.idl,WbemCli.h,WbemCli.idl,WMIUtils.h,WMIUtils.idl,dinput.h,icm.h,wcsplugin.h,wcsplugin.idl,jobapi.h,jobapi2.h,mixerocx.h,mixerocx.idl,
-    SensAPI.h,Sens.h,SensEvts.idl,OleDlg.h,dplay8.h,dpaddr.h,dplobby8.h,dpnathlp.h,dvoice.h,d3d8.h,d3d8types.h,d3d8caps.h,dxcapi.h,dcompanimation.h,dcomptypes.h,dcomp.h,
-    tlogstg.h,tlogstg.idl,PathCch.h,appmgmt.h,Dimm.h,Dimm.idl,Reconcil.h,objbase.h,objidlbase.h,objidlbase.idl,MSAAText.h,MSAAText.idl,TextStor.h,TextStor.idl,
-    SubAuth.h,davclient.h,DsGetDC.h,errhandlingapi.h,msports.h,objsafe.h,objsafe.idl,winternl.h,AppxPackaging.h,AppxPackaging.idl,XmlDom.idl,wofapi.h,ntddvdeo.h,
-    ntddvol.h,hidclass.h,hidusage.h,hidpi.h,hidsdi.h,ntenclv.h,winenclave.h,winenclaveapi.h,ioringapi.h,ntioring_x.h,urlmon.h,urlmon.idl,
-    gl.h,glu.h,DocObj.h,DocObj.idl,slpublic.h,slerror.h,sliddefs.h,fwpstypes.h,htiface.h,htiface.idl,htiframe.h,htiframe.idl,dmort.h,
-    odbcinst.h,sqltypes.h,sql.h,sqlext.h,sqlucode.h,minidumpapiset.h,coguid.h,ime_cmodes.h,compstui.h,NTSecAPI.h,CertPolEng.h,
-    dls1.h,dls2.h,dmerror.h,dmdls.h,dmusbuff.h,dmusicc.h,dmusicf.h,dmplugin.h,dmusici.h,dmksctrl.h,dmusics.h,d3d12compiler.h/d3d12compiler.idl
-    xact3.h,xact3wb.h,xma2defs.h,audiodefs.h,xact3d3.h,dxfile.h,dxdiag.h,dxmini.h,dxcore.h,
-    d3dx10.h,d3dx10core.h,d3dx10tex.h,d3dx10async.h,d3dx10mesh.h,d3d9on12.h,codecapi.h,vfwmsgs.h,errors.h,licenseprotection.h,rtlsupportapi.h,wct.h,xolehlp.h,
-    enclaveium.h,bthioctl.h,bthledef.h,bthdef.h,muiload.h,StorageProvider.h,StorageProvider.idl,ExDisp.h,ExDisp.idl,ExDispid.h,
-    mstcipip.h, mimeole.idl, MimeInfo.h,MimeInfo.idl and mimedisp.h, msoeapi.idl, imnact.idl, colordlg.h,gamingtcui.h, gameux.h,winevt.h,wslapi.h,
-    emptyvc.h,emptyvc.idl,wpc.h, wpcapi.h, wpcevent.h, DhcpCSdk.h, Dhcpv6cSdk.h, tcpioctl.h,madcapcl.h,msacm.h,msacmdlg.h,pdh.h, pdhmsg.h, loadperf.h,
-    WinFax.h,tapi.h,mq.h,naptypes.h,mgm.h,ras.h, rasdlg.h, rasshost.h, raseapif.h,  mprerror.h, raserror.h,IEDial.h,IEDial.idl,winineti.h,
-    mprapi.h, mprapidef.h, ipxconst.h, ipxrip.h, ipxsap.h, ipxtfflt.h, ipxrtdef.h, routprot.h, RTInfo.h, stm.h,ondemandconnrouthelper.h,wnvapi.h,
-    gnssdriver.h, winsnmp.h, certbcli.h,mmreg.h,tvout.h,dhcpsapi.h,ksmedia.h,ks.h,diskguid.h,xmllite.h,xmllite.idl,cryptxml.h,cryptdlg.h,
-    xpsdigitalsignature.h, xpsdigitalsignature.idl, xpsobjectmodel.h, xpsobjectmodel.idl, xpsobjectmodel_1.h, xpsobjectmodel_1.idl, xpsobjectmodel_2.h, xpsobjectmodel_2.idl,prntvpt.h,
-    mfapi.h, mfcaptureengine.h, mfcaptureengine.idl, mfcontentdecryptionmodule.h, mfcontentdecryptionmodule.idl, mfd3d12.h,mfd3d12.idl,mferror.h, 
-    appmodel.h,minappmodel.h,regstr.h,MSStkPPg.h,processmodel.h,profileapi.h,ctxcall.h,ctxcall.idl,sapi.h,sapi.idl,sperror.h
+    AccCtrl.h, AclAPI.h, aclui.h, ActivityCoordinator.h, ActivityCoordinatorTypes.h, ActivScp.h, ActivScp.idl, adtgen.h, amaudio.h, amparse.h, 
+    amsi.h, amstream.h, amstream.idl, amva.h, amvideo.h, apiquery2.h, appmgmt.h, appmodel.h, appnotify.h, AppxPackaging.h, AppxPackaging.idl, 
+    atacct.h, AtscPsipParser.h, audevcod.h, AudioAPOTypes.h, audioclient.h, audioclient.idl, audioclientactivationparams.h, audiodefs.h, 
+    audioendpoints.h, audioendpoints.idl, audioenginebaseapo.h, audioenginebaseapo.idl, audioengineendpoint.h, audioengineendpoint.idl, 
+    audioengineextensionapo.h, audioengineextensionapo.idl, audiomediatype.h, audiomediatype.idl, audiopolicy.h, audiopolicy.idl, 
+    audiosessiontypes.h, audiostatemonitorapi.h, austream.h, austream.idl, authz.h, avrt.h, axcore.idl, axextend.idl, axextendedenums.h, 
+    bcp47mrm.h, bcrypt.h, bdaiface_enums.h, bdaiface.h, bdaiface.idl, bdatypes.h, bits.idl, bits1_5.idl, bits2_0.h, bits2_0.idl, bits2_5.h, 
+    bits2_5.idl, bits3_0.h, bits3_0.idl, bits4_0.h, bits4_0.idl, bits5_0.h, bits5_0.idl, bits10_1.h, bits10_1.idl, bits10_2.h, bits10_2.idl, 
+    bits10_3.h, bits10_3.idl, bitscfg.h, bitsmsg.h, bluetoothapis.h, bluetoothleapis.h, bthdef.h, bthioctl.h, bthledef.h, bthsdpdef.h, 
+    callobj.h, callobj.idl, CameraUIControl.h, CameraUIControl.idl, cderr.h, certbcli.h, CertPolEng.h, cfapi.h, cfg.h, cfgmgr32.h, cimfs.h, 
+    codecapi.h, coguid.h, colordlg.h, combaseapi.h, comctrl.h, coml2api.h, commctrl.h, commdlg.h, commoncontrols.h, commoncontrols.idl, 
+    compressapi.h, compstui.h, consoleapi.h, consoleapi2.h, consoleapi3.h, control.h, control.idl, cpl.h, cplext.h, credentialprovider.h, 
+    credentialprovider.idl, credssp.h, cryptdlg.h, cryptuiapi.h, cryptxml.h, ctxtcall.h, ctxtcall.idl, d2d1_1.h, d2d1_2.h, d2d1_3.h, d2d1.h, 
+    d2d1effectauthor_1.h, d2d1effectauthor.h, d2d1effects_1.h, d2d1effects_2.h, d2d1effects.h, d2dbasetypes.h, d2derr.h, d3d8.h, d3d8caps.h, 
+    d3d8types.h, d3d9.h, d3d9caps.h, d3d9helper.h, d3d9on12.h, d3d9types.h, d3d9x.h, d3d9xshader.h, d3d9xtex.h, d3d10_1.h, d3d10_1.idl, 
+    d3d10_1shader.h, d3d10.h, d3d10.idl, d3d10effects.h, d3d10misc.h, d3d10sdklayers.h, d3d10sdklayers.idl, d3d10shader.h, d3d11_2.h, 
+    d3d11_2.idl, d3d11_3.h, d3d11_3.idl, d3d11_4.h, d3d11_4.idl, d3d11.h, d3d11.idl, d3d11on12.h, d3d11on12.idl, d3d11sdklayers.h, 
+    d3d11sdklayers.idl, d3d11shader.h, d3d11shadertracing.h, d3d12.h, d3d12.idl, d3d12compatibility.h, d3d12compatibility.idl, d3d12compiler.h, 
+    d3d12compiler.idl, D3D12MarkerApiEnums.idl, d3d12shader.h, d3d12video.h, d3d12video.idl, d3dcommon.h, d3dcommon.idl, d3dcsx.h, d3dx9anim.h, 
+    d3dx9core.h, d3dx9mesh.h, d3dx9shape.h, d3dx9xof.h, d3dx10.h, d3dx10async.h, d3dx10core.h, d3dx10mesh.h, d3dx10tex.h, d3dx11async.h, 
+    d3dx11core.h, d3dx11tex.h, davclnt.h, dbghelp.h, dbt.h, dcomp.h, dcompanimation.h, dcomptypes.h, dde.h, ddeml.h, ddraw.h, ddstream.h, 
+    ddstream.idl, DeleteBrowsingHistory.h, DeleteBrowsingHistory.idl, devenum.idl, devguid.h, devicetopology.h, devicetopology.idl, devpkey.h, 
+    devpropdef.h, DhcpCSdk.h, dhcpsapi.h, Dhcpv6cSdk.h, Dimm.h, Dimm.idl, dinput.h, directml.h, diskguid.h, dlgs.h, dls1.h, dls2.h, dmdls.h, 
+    dmerror.h, dmksctrl.h, dmodshow.h, dmodshow.idl, dmoreg.h, dmort.h, dmplugin.h, dmusbuff.h, dmusicc.h, dmusicf.h, dmusici.h, dmusics.h, 
+    DocObj.h, DocObj.idl, DocumentTarget.h, DocumentTarget.idl, dpa_dsa.h, dpaddr.h, dpapi.h, dplay8.h, dplobby8.h, dpnathlp.h, DSAdmin.h, 
+    dsclient.h, DsGetDC.h, dsound.h, dssec.h, dstorage.h, dstorageerr.h, dvcieetopology.h, DVDevCod.h, dvdif.h, dvdmedia.h, dvoice.h, Dvp.h, 
+    dwrite_1.h, dwrite_2.h, dwrite_3.h, dwrite.h, dxcapi.h, dxcore.h, dxdiag.h, dxfile.h, DXGI_Messages.h, dxgi.h, dxgi.idl, dxgi1_2.h, 
+    dxgi1_2.idl, dxgi1_3.h, dxgi1_3.idl, dxgi1_4.h, dxgi1_4.idl, dxgi1_5.h, dxgi1_5.idl, dxgi1_6.h, dxgi1_6.idl, dxgi1_7.h, dxgi1_7.idl, 
+    dxgicommon.h, dxgicommon.idl, dxgidebug.h, dxgitype.h, dxgitype.idl, dxmini.h, dxva.h, dxva2api.h, dxva2api.idl, dxva2SWDev.h, dxva2trace.h, 
+    dxva9typ.h, dxvahd.h, dxvahd.idl, dyngraph.idl, eaptypes.h, edevdefs.h, ElsCore.h, ElsSrvc.h, emptyvc.h, emptyvc.idl, enclaveapi.h, 
+    enclaveium.h, endpointvolume.h, errhandlingapi.h, errors.h, evcode.h, evntcons.h, evntprov.h, evntrace.h, evr.h, evr.idl, evr9.h, ExDisp.h, 
+    ExDisp.idl, ExDispid.h, fci.h, fdi_fcitypes.h, fdi.h, fhcfg.h, fherrors.h, fhstatus.h, fhsvcctl.h, fileapi.h, Filter.h, filtereg.idl, 
+    Filterr.h, fltUser.h, fltUserStructures.h, fwpmtypes.h, fwpmtypes.idl, fwpmu.h, fwpstypes.h, fwpvi.h, gameux.h, gamingtcui.h, Gb18030.h, 
+    gdiplusflat.h, GdiplusImaging.h, gl.h, glu.h, gnssdriver.h, GPEdit.h, handleapi.h, hidclass.h, hidpi.h, hidsdi.h, hidusage.h, 
+    highlevelmonitorconfigurationapi.h, hrtfapoapi.h, htiface.h, htiface.idl, htiframe.h, htiframe.idl, http.h, icm.h, icmpapi.h, icodecapi.h, 
+    IEDial.h, IEDial.idl, IENamespaceControl.idl, ifdef.h, il21dec.h, imagehlp.h, imapi.h, imapierror.h, ime_cmodes.h, ime.h, imgutil.h, 
+    imgutil.idl, imm.h, imnact.idl, InputPanelConfiguration.h, interlockedapi.h, ioapiset.h, ioringapi.h, ipexport.h, iphlpapi.h, ipifcons.h, 
+    ipmib.h, iprtrmib.h, ipsectypes.h, iptypes.h, ipxconst.h, ipxrip.h, ipxrtdef.h, ipxsap.h, ipxtfflt.h, issper16.h, iwscapi.h, iwstdec.h, 
+    jobapi.h, jobapi2.h, joystickapi.h, keycredmgr.h, KnownFolders.h, ks.h, ksguid.h, ksmedia.h, ksopmapi.h, ksproxy.h, ktmtypes.h, ktmw32.h, 
+    l2cmn.h, libloaderapi.h, libloaderapi2.h, licenseprotection.h, limits.h, lm.h, lmaccess.h, lmalert.h, lmapibuf.h, lmat.h, lmaudit.h, 
+    lmconfig.h, lmcons.h, lmdfs.h, lmerr.h, lmerrlog.h, lmjoin.h, LMJoin.h, lmmsg.h, LMMsg.h, lmremutl.h, lmrepl.h, lmserver.h, LMServer.h, 
+    lmshare.h, LMShare.h, lmsname.h, lmstats.h, lmsvc.h, lmuse.h, lmuseflg.h, lmwksta.h, loadperf.h, lsalookup.h, lsalookupi.h, madcapcl.h, 
+    magnification.h, manipulations.h, manipulations.idl, mciapi.h, mcx.h, mediaerr.h, mediaobj.h, mediaobj.idl, medparam.h, medparam.idl, 
+    memoryapi.h, mgm.h, mgmtapi.h, mimedisp.h, MimeInfo.h, MimeInfo.idl, mimeole.idl, minappmodel.h, minidumpapiset.h, minschannel.h, 
+    minwinbase.h, mixerocx.h, mixerocx.idl, mmddk.h, mmdeviceapi.h, mmeapi.h, mmiscapi2.h, mmreg.h, mmstream.h, mmsyscom.h, mmsystem.h, 
+    mobsync.h, mountmgr.h, mpconfig.h, Mpeg2Bits.h, Mpeg2Data.h, Mpeg2Data.idl, Mpeg2PsiParser.idl, mpeg2structs.h, Mpeg2Structs.idl, MpegType.h, 
+    mprapi.h, mprapidef.h, mprerror.h, mq.h, MSAAText.h, MSAAText.idl, msacm.h, msacmdlg.h, mscat.h, msdatsrc.h, msdelta.h, mshtmcid.h, mshtmhst.h, 
+    mshtmhst.idl, msime.h, msimeapi.h, msoeapi.idl, msopc.h, msopc.idl, msports.h, mssign.h, mssip.h, MSStkPPg.h, mstask.h, mstask.idl, mstcpip.h, 
+    muiload.h, naptypes.h, naptypes.idl, nb30.h, ncrypt.h, ncryptprotect.h, ndis\ObjectHeader.h, netioapi.h, newdev.h, nldef.h, ntddtape.h, 
+    ntddvdeo.h, ntddvol.h, ntenclv.h, ntioring_x.h, ntlsa.h, NTQuery.h, NTSecAPI.h, objbase.h, objidlbase.h, objidlbase.idl, objsafe.h, objsafe.idl, 
+    ObjSel.h, ocmm.h, ocmm.idl, odbcinst.h, ole2.h, oleacc.h, oleauto.h, olectl.h, oledb.h, oledberr.h, OleDlg.h, ondemandconnroutehelper.h, 
+    opcbase.idl, opcdigitalsignature.idl, opcobjectmodel.idl, opcparturi.idl, opmapi.h, opmapi.idl, PathCch.h, pdh.h, pdhmsg.h, perflib.h, 
+    photoacquire.h, physicalmonitorenumerationapi.h, playsoundapi.h, poclass.h, PortableDevice.h, PortableDeviceAPI.h, PortableDeviceAPI.idl, 
+    portabledeviceclassextension.h, portabledeviceclassextension.idl, portabledevicetypes.h, portabledevicetypes.idl, powerbase.h, powersetting.h, 
+    powrprof.h, presentation.idl, presentationtypes.h, presentationtypes.idl, prntvpt.h, processenv.h, processmodel.h, ProcessSnapshot.h, 
+    processthreadsapi.h, processtopologyapi.h, profileapi.h, propapi.h, propidl.h, propidl.idl, propidlbase.h, propidlbase.idl, propkey.h, 
+    propkeydef.h, propsys.h, propsys.idl, propvarutil.h, prsht.h, prsht.idl, psapi.h, qmgr.h, qnetwork.h, qos.h, qos2.h, qosobjs.h, qossp.h, 
+    RadioMgr.h, RadioMgr.idl, ras.h, rasdlg.h, raseapif.h, raserror.h, rasshost.h, ratings.h, realtimeapiset.h, Reconcil.h, regbag.h, regbag.idl, 
+    regstr.h, relogger.h, relogger.idl, restartmanager.h, richedit.h, richole.h, routprot.h, RTInfo.h, rtlsupportapi.h, rtmv2.h, RTWorkQ.h, sapi.h, 
+    sapi.idl, SCardErr.h, schannel.h, sddl.h, sdkddkver.h, SearchLanguageSupport.idl, secext.h, security.h, securitybaseapi.h, Sens.h, SensAPI.h, 
+    SensEvts.idl, servprov.h, ServProv.Idl, setupapi.h, sfc.h, shappmgr.h, shappmgr.idl, shdeprecated.h, shellapi.h, ShellScalingApi.h, sherrors.h, 
+    shimgdata.h, ShlObj_core.h, shlobj.h*, ShObjidl_core.h, ShObjidl_core.idl, shobjidl.h, ShObjIdl.idl, shtypes.h, shtypes.idl, slerror.h, sliddefs.h, 
+    slpublic.h, snmp.h, spapidef.h, spatialaudioclient.h, spatialaudiohrtf.h, spatialaudiometadata.h, spellcheck.h, spellcheck.idl, spellcheckprovider.h, 
+    spellcheckprovider.idl, sperror.h, SpOrder.h, sql.h, sqlext.h, sqltypes.h, sqlucode.h, SrRestorePtApi.h, sspi.h, stm.h, StorageProvider.h, 
+    StorageProvider.idl, stringsetapi.h, strmif.h, strmif.idl, structuredquery.h, structuredquery.idl, structuredquerycondition.h, 
+    structuredquerycondition.idl, SubAuth.h, synchapi.h, sysinfoapi.h, tapi.h, taskschd.h, tbs.h, tcpestats.h, tcpioctl.h, tcpmib.h, tdh.h, TextServ.h, 
+    TextStor.h, TextStor.idl, threadpoolapiset.h, threadpoollegacyapiset.h, thumbcache.h, thumbcache.idl, thumbnailstreamcache.h, thumbnailstreamcache.idl, 
+    timeapi.h, timezoneapi.h, TlHelp32.h, tlogstg.h, tlogstg.idl, tokenbinding.h, TOM.h, traffic.h, tvout.h, UIAnimation.h, UIAnimation.idl, 
+    UIAutomationClient.h, UIAutomationClient.idl, UIAutomationCore.h, UIAutomationCore.idl, UIRibbon.h, UIRibbon.idl, UIRibbonKeydef.h, 
+    UIRibbonPropertyHelpers.h, upnp.h, upnp.idl, upnphost.h, upnphost.idl, urlaccsdk.idl, urlmon.h, urlmon.idl, UserEnv.h, usp10.h, UtilApiSet.h, uuids.h, 
+    uxtheme.h, vbinterf.h, vds.h, vds.idl, vdscmmn.idl, vdscmprv.idl, vdserr.h, vdshp.idl, vdshpcm.idl, vdshwprv.h, vdshwprv.idl, vdslun.h, vdslun.idl, 
+    vdssp.idl, vdssys.h, vdsvd.idl, VersionHelpers.h, vfwmsgs.h, vidcap.h, vidcap.idl, videoacc.h, videoacc.idl, virtdisk.h, vmr9.h, vmr9.idl, vmrender.idl, 
+    vpconfig.h, vpnotify.h, VpType.h, vsprvcm.idl, vsstyle.h, vssym32.h, WbemCli.h, WbemCli.idl, WcmApi.h, WcnApi.h, WcnDevice.h, WcnFunctionDiscoveryKeys.h, 
+    WcnTypes.h, wcsplugin.h, wcsplugin.idl, wct.h, webauthn.h, webauthnplugin.h, WebEvnts.h, WebEvnts.idl, websocket.h, wimgapi.h, winbio_err.h, winbio_ioctl.h, 
+    winbio_types.h, WinBio.h, wincodec.h, wincodec.idl, wincodecsdk.h, wincodecsdk.idl, wincon.h, wincontypes.h, wincred.h, wincrypt.h, windef.h, WinDNS.h, 
+    windnsdef.h, WinEFS.h, winevt.h, WinFax.h, wingdi.h, winhttp.h, wininet.h, winineti.h, WinML.h, winnetwk.h, WinNls.h, WinNls32.h, winperf.h, winreg.h, 
+    winres.h, winsafer.h, winscard.h, winsmcrd.h, WinSnmp.h, winspool.h, winstring.h, winternl.h, wintrust.h, winuser.h, winver.h, wlanapi.h, wlantypes.h, 
+    wldp.h, wmcontainer.h, wmistr.h, WMIUtils.h, WMIUtils.idl, wnvapi.h, wofapi.h, wpc.h, wpcapi.h, wpcevent.h, ws2atm.h, ws2bth.h, ws2def.h, ws2ipdef.h, 
+    ws2tcpip.h, wscapi.h, wslapi.h, wsman.h, x3daudio.h, xact3.h, xact3d3.h, xact3wb.h, xapo.h, xapofx.h, xaudio2.h, xaudio2fx.h, XInput.h, xma2defs.h,
+    XmlDom.idl, xmllite.h, xmllite.idl, xolehlp.h, xprtdefs.h, xpsdigitalsignature.h, xpsdigitalsignature.idl, xpsobjectmodel_1.h, xpsobjectmodel_1.idl, 
+    xpsobjectmodel_2.h, xpsobjectmodel_2.idl, xpsobjectmodel.h, xpsobjectmodel.idl, zmouse.h
     
 Coverage in the 90%+ range  winbase.h, oleidl.h, oaidl.h, ocidl.h, ocidl.idl, ,objidl.h,objidl.idl,presentation.h,ScrnSave.h
 

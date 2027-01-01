@@ -37,6 +37,17 @@ Public Type TType(Of T)
     x As T
 End Type
 
+Public Function GetMem(Of T)(ByVal ptr As LongPtr) As T
+    vbaCopyBytes(LenB(Of T), VarPtr(GetMem), ByVal ptr)
+End Function
+Public Function DCast(Of T, T2)(v As T2) As T
+    If LenB(Of T2) >= LenB(Of T) Then
+        vbaCopyBytes(LenB(Of T), VarPtr(DCast), VarPtr(v))
+    Else
+        vbaCopyBytes(LenB(Of T2), VarPtr(DCast), VarPtr(v))
+    End If
+End Function
+
 #If Win64 Then
 [Description("Returns the higher two bytes of a Long variable.")]
 Public Function HIWORD CDecl Naked(ByVal Value As LongLong) As Integer
@@ -65,20 +76,93 @@ Public Function HIWORD(ByVal Value As Long) As Integer
 Return (Value And &HFFFF0000) \ &H10000
 End Function
 #End If
-' [Description("Returns the lower two bytes of a LongLong variable.")]
-' Public Function LOWORD(ByVal Value As LongLong) As Integer
-' Dim DWord As Long = CULngToLng(Value)
-' If DWord And &H8000& Then
-'     Return DWord Or &HFFFF0000
-' Else
-'     Return DWord And &HFFFF&
-' End If
-' End Function
-' [Description("Returns the higher two bytes of a the lower Long of a LongLong variable.")]
-' Public Function HIWORD(ByVal Value As LongLong) As Integer
-' Dim DWord As Long = CULngToLng(Value)
-' Return (DWord And &HFFFF0000) \ &H10000
-' End Function
+
+[Description("Returns the lower byte of an Integer variable.")]
+[IgnoreWarnings(TB0018)]
+Public Function LOBYTE(ByVal Word As Long) As Byte
+    Return Word And &HFF&
+End Function
+[Description("Returns the higher byte of an Integer variable.")]
+[IgnoreWarnings(TB0018)]
+Public Function HIBYTE(ByVal Word As Long) As Byte
+    Return (Word >> 8) And &HFF&
+End Function
+
+Public Function MAKELONG(ByVal wLow As Long, ByVal wHigh As Long) As Long
+    Return (wLow And &HFFFF&) Or (&H10000 * LOWORD(wHigh))
+End Function
+
+[ConstantFoldable]
+Public Function MAKE_HRESULT(ByVal sev As Long, ByVal fac As HRESULT_Facility, ByVal code As Long) As Long
+    Return (sev << 31) Or (fac << 16) Or code
+End Function
+ 
+'The following 5 function taken from Krool's excellent VBCCR project and modified to use tB features:
+[IgnoreWarnings(TB0018)]
+[Description("Created an unsigned Integer from a Long.")]
+Public Function CUIntToInt(ByVal Value As Long) As Integer
+Const OFFSET_2 As Long = 65536
+Const MAXINT_2 As Integer = 32767
+If Value < 0 Or Value >= OFFSET_2 Then Err.Raise 6
+If Value <= MAXINT_2 Then
+    Return Value
+Else
+    Return Value - OFFSET_2
+End If
+End Function
+[Description("Converts an Integer to a Long as if it were an unsigned Integer.")]
+Public Function CIntToUInt(ByVal Value As Integer) As Long
+Const OFFSET_2 As Long = 65536
+If Value < 0 Then
+    Return Value + OFFSET_2
+Else
+    Return Value
+End If
+End Function
+
+[Description("Created an unsigned Long from a LongLong.")]
+Public Function CULngToLng(ByVal Value As LongLong) As Long
+Const OFFSET_4 As LongLong = 4294967296^
+Const MAXINT_4 As Long = 2147483647
+If Value < 0 Or Value >= OFFSET_4 Then Err.Raise 6
+If Value <= MAXINT_4 Then
+    Return CLng(Value)
+Else
+    Return CLng(CLngLng(Value) - OFFSET_4)
+End If
+End Function
+[IgnoreWarnings(TB0018)]
+[Description("Created an unsigned Long from a Double.")]
+Public Function CULngToLng(ByVal Value As Double) As Long
+Const OFFSET_4 As Double = 4294967296#
+Const MAXINT_4 As Long = 2147483647
+If Value < 0 Or Value >= OFFSET_4 Then Err.Raise 6
+If Value <= MAXINT_4 Then
+    CULngToLng = Value
+Else
+    CULngToLng = Value - OFFSET_4
+End If
+End Function
+
+[Description("Converts a Long to LongLong as if it were an unsigned Long.")]
+Public Function CLngToULng(ByVal Value As Long) As LongLong
+Const OFFSET_4 As LongLong = 4294967296^
+If Value < 0 Then
+    Return Value + OFFSET_4
+Else
+    Return Value
+End If
+End Function
+[Description("Converts a Long to Double as if it were an unsigned Long.")]
+Public Sub CLngToULng(ByVal Value As Long, pULng As Double)
+Const OFFSET_4 As Double = 4294967296#
+If Value < 0 Then
+    pULng = Value + OFFSET_4
+Else
+    pULng = Value
+End If
+End Sub
+
 #If WINDEVLIB_LITE = 0 Then
     #Region "Helpers"
 
@@ -113,10 +197,10 @@ End Function
         Return GDI_WIDTHBYTES(bi.biWidth * bi.biBitCount)
     End Function
     Public Function GDI__DIBSIZE(bi As BITMAPINFOHEADER) As Long
-        Return (GDI_DIBWIDTHBYTES(bi) * bi.biHeight)
+        Return DCast(Of Long)(CLngLng(GDI_DIBWIDTHBYTES(bi)) * bi.biHeight)
     End Function
     Public Function GDI_DIBSIZE(bi As BITMAPINFOHEADER) As Long
-        Return If(bi.biHeight < 0, (-1) * (GDI__DIBSIZE(bi)), GDI__DIBSIZE(bi))
+        Return If(bi.biHeight < 0, DCast(Of Long)(-CLngLng(GDI__DIBSIZE(bi))), GDI__DIBSIZE(bi))
     End Function
        
     Public Function EIRESID(ByVal x As Long) As Long: Return (-1 * x): End Function
@@ -146,7 +230,7 @@ End Function
     End Function
     
 
-    Public Function CREDUIP_IS_USER_PASSWORD_ERROR(_Status As Long) As Boolean
+    Public Function CREDUIP_IS_USER_PASSWORD_ERROR(ByVal _Status As Long) As Boolean
             Return ( _
             (_Status) = STATUS_SMB_GUEST_LOGON_BLOCKED Or _
             (_Status) = HRESULT_FROM_NT(STATUS_SMB_GUEST_LOGON_BLOCKED) Or _
@@ -240,7 +324,7 @@ End Function
         ((_Status) = HRESULT_FROM_NT(STATUS_LOGON_TYPE_NOT_GRANTED))
     End Function
 
-    Public Sub CredAppendLogonTypeToFlags(Flags As Long, LogonType As Long)
+    Public Sub CredAppendLogonTypeToFlags(Flags As Long, ByVal LogonType As Long)
     Flags = Flags Or (LogonType << 12)
     End Sub
     Public Function CredGetLogonTypeFromFlags(ByVal Flags As Long) As Long
@@ -301,11 +385,10 @@ End Function
     Public Function SHLoadLibraryFromItem(ByVal psiLibrary As IShellItem, ByVal grfMode As STGM, riid As UUID, ppv As IUnknown) As Long
         Set ppv = Nothing
         Dim plib As IShellLibrary
-        Dim hr As Long
-        Set plib = New ShellLibrary
-        If plib IsNot Nothing Then
+        Dim hr As Long = CoCreateInstance(CLSID_ShellLibrary, Nothing, CLSCTX_INPROC_SERVER, IID_IShellLibrary, plib)
+        If SUCCEEDED(hr) Then
             hr = plib.LoadLibraryFromItem(psiLibrary, grfMode)
-            If hr = S_OK Then
+            If SUCCEEDED(hr) Then
                 Dim pUnk As IUnknownUnrestricted
                 Set pUnk = plib
                 hr = pUnk.QueryInterface(riid, ppv)
@@ -317,11 +400,10 @@ End Function
     Public Function SHLoadLibraryFromKnownFolder(kfidLibrary As UUID, ByVal grfMode As STGM, riid As UUID, ppv As IUnknown) As Long
         Set ppv = Nothing
         Dim plib As IShellLibrary
-        Set plib = New ShellLibrary
-        Dim hr As Long
-        If plib IsNot Nothing Then
+        Dim hr As Long = CoCreateInstance(CLSID_ShellLibrary, Nothing, CLSCTX_INPROC_SERVER, IID_IShellLibrary, plib)
+        If SUCCEEDED(hr) Then
             hr = plib.LoadLibraryFromKnownFolder(kfidLibrary, grfMode)
-            If hr = S_OK Then
+            If SUCCEEDED(hr) Then
                 Dim pUnk As IUnknownUnrestricted
                 Set pUnk = plib
                 hr = pUnk.QueryInterface(riid, ppv)
@@ -419,7 +501,8 @@ End Function
 
 
     Public Function IsPenEvent(ByVal dw As LongPtr) As Boolean
-        Return (((dw) And SIGNATURE_MASK) = MI_WP_SIGNATURE)
+        ' Return (((dw) And SIGNATURE_MASK) = MI_WP_SIGNATURE)
+        Return (dw And &HFFFFFF00^) = &HFF515700^
     End Function
 
 
@@ -439,8 +522,8 @@ End Function
         Return ((((arg And &HFFFF&) / 65535#) * 4.0# * 3.14159265#) - 2.0# * 3.14159265#)
     End Function
     
-    Public Function GET_POINTERID_WPARAM(ByVal wParam As LongPtr) As Integer
-        Return LOWORD(wParam)
+    Public Function GET_POINTERID_WPARAM(ByVal wParam As LongPtr) As Long
+        Return LOWORD(wParam) And &HFFFF&
     End Function
     
     Public Function IS_POINTER_FLAG_SET_WPARAM(ByVal wParam As LongPtr, ByVal flag As Long) As Boolean
@@ -502,13 +585,7 @@ End Function
     Public Function IS_SURROGATE_PAIR(ByVal hs As Long, ByVal ls As Long) As Boolean
         Return IS_HIGH_SURROGATE(hs) And IS_LOW_SURROGATE(ls)
     End Function
-
-    Public Function ICMP6_ISTYPEINFORMATIONAL(ByVal Type As Long) As Boolean
-        Return (((Type) And ICMP6_INFOMSG_MASK) <> 0)
-    End Function
-    Public Function ICMP6_ISTYPEERROR(ByVal Type As Long) As Boolean
-        Return (Not ICMP6_ISTYPEINFORMATIONAL(Type))
-    End Function
+ 
     Public Function ICMP4_ISTYPEERROR(ByVal Type As ICMP4_TYPE) As Boolean
         Return ((Type = ICMP4_DST_UNREACH) Or (Type = ICMP4_SOURCE_QUENCH) Or (Type = ICMP4_REDIRECT) Or (Type = ICMP4_PARAM_PROB) Or (Type = ICMP4_TIME_EXCEEDED))
     End Function
@@ -614,9 +691,7 @@ End Function
         Return MAKELONG(wLow, wHigh)
         #End If
     End Function
-    Public Function MAKELONG(ByVal wLow As Long, ByVal wHigh As Long) As Long
-        Return (wLow And &HFFFF&) Or (&H10000 * LOWORD(wHigh))
-    End Function
+
     Public Function MAKEDWORD(ByVal LoWord As Integer, ByVal HiWord As Integer) As Long
         Return (CLng(HiWord) * &H10000) Or (LoWord And &HFFFF&)
     End Function
@@ -649,16 +724,7 @@ End Function
         Return (Index And &HF00&) >> 8
     End Function
 
-    [Description("Returns the lower byte of an Integer variable.")]
-    [IgnoreWarnings(TB0018)]
-    Public Function LOBYTE(ByVal Word As Long) As Byte
-        Return Word And &HFF&
-    End Function
-    [Description("Returns the higher byte of an Integer variable.")]
-    [IgnoreWarnings(TB0018)]
-    Public Function HIBYTE(ByVal Word As Long) As Byte
-        Return (Word >> 8) And &HFF&
-    End Function
+
     [IgnoreWarnings(TB0018)]
     Public Function MAKEWORD(ByVal LoByte As Byte, ByVal HiByte As Byte) As Integer
     If (HiByte And &H80) <> 0 Then
@@ -683,11 +749,11 @@ End Function
     Public Function GET_APPCOMMAND_LPARAM(ByVal lParam As LongPtr) As Integer
         Return CInt(CIntToUInt(HIWORD(lParam)) And Not FAPPCOMMAND_MASK)
     End Function
-    Public Function GET_DEVICE_LPARAM(ByVal lParam As LongPtr) As Integer
-        Return CUIntToInt(HIWORD(lParam) And FAPPCOMMAND_MASK)
+    Public Function GET_DEVICE_LPARAM(ByVal lParam As LongPtr) As Long
+        Return HIWORD(lParam) And FAPPCOMMAND_MASK
     End Function
-    Public Function GET_MOUSEORKEY_LPARAM(ByVal lParam As LongPtr) As Integer
-        Return CUIntToInt(HIWORD(lParam) And FAPPCOMMAND_MASK)
+    Public Function GET_MOUSEORKEY_LPARAM(ByVal lParam As LongPtr) As Long
+        Return HIWORD(lParam) And FAPPCOMMAND_MASK
     End Function
 
     Public Function GET_FLAGS_LPARAM(ByVal lParam As LongPtr) As Integer
@@ -701,10 +767,6 @@ End Function
         Return GET_FLAGS_LPARAM(lParam)
     End Function
 
-    [ConstantFoldable]
-    Public Function MAKE_HRESULT(ByVal sev As Long, ByVal fac As HRESULT_Facility, ByVal code As Long) As Long
-        Return (sev << 31) Or (fac << 16) Or code
-    End Function
     [ConstantFoldable]
     Public Function MAKE_SCODE(ByVal sev As Long, ByVal fac As HRESULT_Facility, ByVal code As Long) As Long
         Return (sev << 31) Or (fac << 16) Or code
@@ -776,11 +838,11 @@ End Function
         Return CLng(wParam And &HFF)
     End Function
     
-    Public Function RAWINPUT_ALIGN(x As LongPtr) As LongPtr
+    Public Function RAWINPUT_ALIGN(ByVal x As LongPtr) As LongPtr
         Return (x + LenB(Of LongPtr) - 1) And Not (LenB(Of LongPtr) - 1)
     End Function
-    Public Function NEXTRAWINPUTBLOCK(ptr As LongPtr) As LongPtr
-        Return RAWINPUT_ALIGN(ptr + CType(Of RAWINPUT)(ptr).Header.dwSize)
+    Public Function NEXTRAWINPUTBLOCK(ByVal ptr As LongPtr) As LongPtr
+        Return RAWINPUT_ALIGN(ptr + CType(Of RAWINPUT)(ptr).header.dwSize)
     End Function
     
 
@@ -841,7 +903,7 @@ End Function
         If nFound <> 4 Then Return 0
         Return MAKEFOURCC(chars(0), chars(1), chars(2), chars(3))
     End Function
-    Public Function MAKEROP4(fore As Long, back As Long) As Long
+    Public Function MAKEROP4(ByVal fore As Long, ByVal back As Long) As Long
         Return ((((back) << 8) And &HFF000000) Or (fore))
     End Function
 
@@ -852,10 +914,20 @@ End Function
         Return ul
         #End If
     End Function
+    Public Function LongToHandle(ByVal h As Long) As LongPtr
+        Return h   ' Long -> LongPtr sign-extends on Win64
+    End Function
     
     Public Function HandleToULong(ByVal h As LongPtr) As Long
         #If Win64 Then
-            GetMem4(VarPtr(h), HandleToULong)
+            GetMem4(ByVal VarPtr(h), HandleToULong)
+        #Else
+            Return h
+        #End If
+    End Function
+    Public Function HandleToLong(ByVal h As LongPtr) As Long
+        #If Win64 Then
+            GetMem4(ByVal VarPtr(h), HandleToLong)
         #Else
             Return h
         #End If
@@ -1092,7 +1164,7 @@ End Function
     End Function
     
     [Description("Implementation of AtlPixelToHiMetric")]
-    Public Sub AtlPixelToHiMetric(lpSizeInPix As SIZE, lpSizeInHiMetric As SIZE, Optional ByVal hwndForDC As LongPtr = 0)
+    Public Sub AtlPixelToHiMetric(lpSizeInPix As SIZEL, lpSizeInHiMetric As SIZEL, Optional ByVal hwndForDC As LongPtr = 0)
         Dim nPixelsPerInchX As Long
         Dim nPixelsPerInchY As Long
  
@@ -1104,7 +1176,7 @@ End Function
         lpSizeInHiMetric.cy = MAP_PIX_TO_LOGHIM(lpSizeInPix.cy, nPixelsPerInchY)
     End Sub
     [Description("Implementation of AtlHiMetricToPixel")]
-    Public Sub AtlHiMetricToPixel(lpSizeInHiMetric As SIZE, lpSizeInPix As SIZE, Optional ByVal hwndForDC As LongPtr = 0)
+    Public Sub AtlHiMetricToPixel(lpSizeInHiMetric As SIZEL, lpSizeInPix As SIZEL, Optional ByVal hwndForDC As LongPtr = 0)
         Dim nPixelsPerInchX As Long
         Dim nPixelsPerInchY As Long
 
@@ -1124,7 +1196,7 @@ End Function
 
     'CUSTOM:
     [Description("Implementation of AtlPixelToHiMetric")]
-    Public Sub PixelToHiMetric(lpSizeInPix As SIZE, lpSizeInHiMetric As SIZE, Optional hwndForDC As LongPtr = 0)
+    Public Sub PixelToHiMetric(lpSizeInPix As SIZE, lpSizeInHiMetric As SIZE, Optional ByVal hwndForDC As LongPtr = 0)
         Dim nPixelsPerInchX As Long
         Dim nPixelsPerInchY As Long
 
@@ -1136,7 +1208,7 @@ End Function
         lpSizeInHiMetric.cy = MAP_PIX_TO_LOGHIM(lpSizeInPix.cy, nPixelsPerInchY)
     End Sub
     [Description("Implementation of AtlHiMetricToPixel")]
-    Public Sub HiMetricToPixel(lpSizeInHiMetric As SIZE, lpSizeInPix As SIZE, Optional hwndForDC As LongPtr = 0)
+    Public Sub HiMetricToPixel(lpSizeInHiMetric As SIZE, lpSizeInPix As SIZE, Optional ByVal hwndForDC As LongPtr = 0)
         Dim nPixelsPerInchX As Long
         Dim nPixelsPerInchY As Long
 
@@ -1225,7 +1297,7 @@ End Function
     End Function
     [Description("Conveniently convert 4 Longs to a RECT")]
     Public Function toRECT(ByVal Left As Long, ByVal Top As Long, ByVal Right As Long, ByVal Bottom As Long) As RECT
-        toRECT.Left = Left: toRECT.Top = Top: toRECT.Right = Right: toRECT.Bottom = Bottom
+        toRECT.left = Left: toRECT.top = Top: toRECT.right = Right: toRECT.bottom = Bottom
     End Function
     [Description("Convert a LongLong to LARGE_INTEGER")]
     Public Function toLargInt(ByVal QuadPart As LongLong) As LARGE_INTEGER
@@ -1304,19 +1376,19 @@ End Function
     End Function
     
     [ConstantFoldable]
-    Public Function MAKELANGID(p As Integer, s As Integer) As Integer
+    Public Function MAKELANGID(ByVal p As Integer, ByVal s As Integer) As Integer
         Return (s << 10) Or p
     End Function
 
     [ConstantFoldable]
     [Description("Extracts a primary language identifier from a language identifier.")]
-    Public Function PRIMARYLANGID(lgid As Integer) As Integer
+    Public Function PRIMARYLANGID(ByVal lgid As Integer) As Integer
         Return lgid And &H3FF
     End Function
 
     [ConstantFoldable]
     [Description("Extracts a sublanguage identifier from a language identifier.")]
-    Public Function SUBLANGID(lgid As Integer) As Integer
+    Public Function SUBLANGID(ByVal lgid As Integer) As Integer
         #If TWINBASIC_BUILD >= 997 Then  'TODO: clear conditional when package req. raised
         Return VBA.Math.ShiftUnsignedRight(lgid, 10)
         #Else
@@ -1472,7 +1544,7 @@ End Function
     [Description("Returns an HRESULT error description given it's number, e.g. 5 returns Access denied. Leave lpSource off for standard system messages.")]
     Public Function GetSystemErrorString(ByVal lErrNum As Long, Optional ByVal lpSource As LongPtr = 0) As String
         Dim sError As String, ret As Long
-        sError = Space$(MAX_PATH)
+        sError = Space$(2048)
         If lpSource Then
             ret = FormatMessage(FORMAT_MESSAGE_FROM_SYSTEM Or FORMAT_MESSAGE_IGNORE_INSERTS Or FORMAT_MESSAGE_FROM_HMODULE, ByVal lpSource, lErrNum, 0&, sError, Len(sError), 0)
         Else
@@ -1485,21 +1557,32 @@ End Function
     Public Function GetNtErrorString(ByVal lErrNum As Long) As String
         Dim sError As String, ret As Long
         Dim lpSource As LongPtr = LoadLibrary("ntdll.dll")
-        sError = Space$(MAX_PATH)
+        sError = Space$(2048)
         ret = FormatMessage(FORMAT_MESSAGE_FROM_SYSTEM Or FORMAT_MESSAGE_IGNORE_INSERTS Or FORMAT_MESSAGE_FROM_HMODULE, ByVal lpSource, lErrNum, 0&, sError, Len(sError), 0)
         If ret > 0 Then Return Left$(sError, ret)
     End Function
 
     [Description("Ensures a block of memory is zeroed where compiler optimizations may prevent that with ZeroMemory")]
-    Public Sub SecureZeroMemory(ByVal pv As LongPtr, ByVal cb As LongPtr)
-        If pv = 0 Then Exit Sub
-        If cb = 0 Then Exit Sub
+    Public Function SecureZeroMemory(ByVal pv As LongPtr, ByVal cb As LongPtr) As LongPtr
+        If pv = 0 Then Exit Function
+        If cb = 0 Then Return pv
         Dim i As LongPtr
         For i = 0 To cb - 1
             CopyMemory ByVal pv + i, 0, 1
         Next
-    End Sub
-
+        Return pv
+    End Function
+    [Description("Ensures a block of memory is zeroed where compiler optimizations may prevent that with ZeroMemory")]
+    Public Function RtlSecureZeroMemory(ByVal pv As LongPtr, ByVal cb As LongPtr) As LongPtr
+        If pv = 0 Then Exit Function
+        If cb = 0 Then Return pv
+        Dim i As LongPtr
+        For i = 0 To cb - 1
+            CopyMemory ByVal pv + i, 0, 1
+        Next
+        Return pv
+    End Function
+    
     [Description("Returns the true VarType without filtering VT_BYREF etc")]
     Public Function VarTypeEx(pvar As Variant) As VARENUM
         If VarPtr(pvar) = 0 Then Return 0
@@ -1566,71 +1649,6 @@ End Function
         #End If
     End Function
 
-    'The following 5 function taken from Krool's excellent VBCCR project and modified to use tB features:
-    [IgnoreWarnings(TB0018)]
-    [Description("Created an unsigned Integer from a Long.")]
-    Public Function CUIntToInt(ByVal Value As Long) As Integer
-    Const OFFSET_2 As Long = 65536
-    Const MAXINT_2 As Integer = 32767
-    If Value < 0 Or Value >= OFFSET_2 Then Err.Raise 6
-    If Value <= MAXINT_2 Then
-        Return Value
-    Else
-        Return Value - OFFSET_2
-    End If
-    End Function
-    [Description("Converts an Integer to a Long as if it were an unsigned Integer.")]
-    Public Function CIntToUInt(ByVal Value As Integer) As Long
-    Const OFFSET_2 As Long = 65536
-    If Value < 0 Then
-        Return Value + OFFSET_2
-    Else
-        Return Value
-    End If
-    End Function
-
-    [Description("Created an unsigned Long from a LongLong.")]
-    Public Function CULngToLng(ByVal Value As LongLong) As Long
-    Const OFFSET_4 As LongLong = 4294967296^
-    Const MAXINT_4 As Long = 2147483647
-    If Value < 0 Or Value >= OFFSET_4 Then Err.Raise 6
-    If Value <= MAXINT_4 Then
-        Return CLng(Value)
-    Else
-        Return CLng(CLngLng(Value) - OFFSET_4)
-    End If
-    End Function
-    [IgnoreWarnings(TB0018)]
-    [Description("Created an unsigned Long from a Double.")]
-    Public Function CULngToLng(ByVal Value As Double) As Long
-    Const OFFSET_4 As Double = 4294967296#
-    Const MAXINT_4 As Long = 2147483647
-    If Value < 0 Or Value >= OFFSET_4 Then Err.Raise 6
-    If Value <= MAXINT_4 Then
-        CULngToLng = Value
-    Else
-        CULngToLng = Value - OFFSET_4
-    End If
-    End Function
-
-    [Description("Converts a Long to LongLong as if it were an unsigned Long.")]
-    Public Function CLngToULng(ByVal Value As Long) As LongLong
-    Const OFFSET_4 As LongLong = 4294967296^
-    If Value < 0 Then
-        Return Value + OFFSET_4
-    Else
-        Return Value
-    End If
-    End Function
-    [Description("Converts a Long to Double as if it were an unsigned Long.")]
-    Public Sub CLngToULng(ByVal Value As Long, pULng As Double)
-    Const OFFSET_4 As Double = 4294967296#
-    If Value < 0 Then
-        pULng = Value + OFFSET_4
-    Else
-        pULng = Value
-    End If
-    End Sub
 
     Public Function UnsignedAdd(ByVal Start As Integer, ByVal Incr As Integer) As Integer
     Return ((Start Xor &H8000) + Incr) Xor &H8000
@@ -1642,16 +1660,7 @@ End Function
     Return ((Start Xor &H8000000000000000^) + Incr) Xor &H8000000000000000^
     End Function
     
-    Public Function GetMem(Of T)(ByVal ptr As LongPtr) As T
-        vbaCopyBytes(LenB(Of T), VarPtr(GetMem), ByVal ptr)
-    End Function
-    Public Function DCast(Of T, T2)(v As T2) As T
-        If LenB(Of T2) >= LenB(Of T) Then
-            vbaCopyBytes(LenB(Of T), VarPtr(DCast), VarPtr(v))
-        Else
-            vbaCopyBytes(LenB(Of T2), VarPtr(DCast), VarPtr(v))
-        End If
-    End Function
+
     
     
     Public Function toType(Of T)(ParamArray fields() As Variant) As T
@@ -1709,6 +1718,7 @@ End Function
     
     #Region "Intrinsics"
     'Low level intrinsics
+    #If Win64 = 0 Then
     Public Function __readfsdword CDecl Naked(ByVal offset As Long) As Long
         #If Win64 Then
         Emit(&H64, &H8B, &H01)          'mov eax, fs:[rcx]     ; 
@@ -1719,6 +1729,7 @@ End Function
         Emit(&Hc3)                      'ret
         #End If
     End Function
+    #End If
     
     [IgnoreWarnings(TB0025)]
     Public Function _byteswap_ulong CDecl Naked(ByVal dw As Long) As Long
